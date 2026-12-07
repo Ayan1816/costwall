@@ -10,6 +10,7 @@ import {
 import {
   analyzeCostWall,
   COSTWALL_HEURISTIC_DISCLAIMER,
+  selectPrimaryPool,
   type UserVsWhalesComparison,
 } from "@/lib/costwall-math";
 import {
@@ -22,7 +23,9 @@ import {
 import {
   COINGECKO_ATTRIBUTION,
   coinGeckoErrorToResponse,
+  stripSolanaPrefix,
 } from "@/lib/api-utils";
+import { enforceApiRateLimit } from "@/lib/rate-limit";
 
 const solanaPubkeySchema = z
   .string()
@@ -75,17 +78,14 @@ function buildUserVsWhalesInsight(params: {
   return `Your ${entryFormatted} entry${tokenLabel} is cheaper than ${comparison.cheaperThanWhaleSupplyPct.toFixed(1)}% of tracked whale supply (Rank #${comparison.rankAmongWhales} of ${comparison.totalComparedWallets})${vsMeanText}.`;
 }
 
-function stripSolanaPrefix(id: string | undefined): string | null {
-  if (!id) return null;
-  const idx = id.indexOf("_");
-  return idx >= 0 ? id.slice(idx + 1) : id;
-}
-
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ address: string }> }
 ): Promise<NextResponse> {
   await connection();
+
+  const rateLimited = enforceApiRateLimit(request);
+  if (rateLimited) return rateLimited;
 
   const { address: rawWallet } = await context.params;
   const rawToken = request.nextUrl.searchParams.get("token") ?? "";
@@ -243,8 +243,9 @@ export async function GET(
       });
     }
 
+    const primaryPool = selectPrimaryPool(overview.topPools);
     const currentPriceUsd =
-      overview.priceUsd ?? overview.topPools[0]?.baseTokenPriceUsd ?? 0;
+      overview.priceUsd ?? primaryPool?.baseTokenPriceUsd ?? 0;
 
     // Wallet holds tokens onchain via transfer/airdrop without DEX purchase history
     if (!tokenStat && matchedTopHolderAvgBuy === null) {

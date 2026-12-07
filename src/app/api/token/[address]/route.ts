@@ -13,8 +13,8 @@ import {
 } from "@/lib/coingecko";
 import {
   analyzeCostWall,
-  assessPoolIntegrity,
   COSTWALL_HEURISTIC_DISCLAIMER,
+  selectPrimaryPool,
 } from "@/lib/costwall-math";
 import {
   classifyHolderAccountsOnchain,
@@ -29,7 +29,9 @@ import {
   COINGECKO_ATTRIBUTION,
   coinGeckoErrorToResponse,
   PUBLIC_EDGE_CACHE_HEADERS,
+  stripSolanaPrefix,
 } from "@/lib/api-utils";
+import { enforceApiRateLimit } from "@/lib/rate-limit";
 
 const tokenAddressSchema = z
   .string()
@@ -40,17 +42,14 @@ const tokenAddressSchema = z
     message: "Invalid Solana base58 mint address",
   });
 
-function stripSolanaPrefix(id: string | undefined): string | null {
-  if (!id) return null;
-  const idx = id.indexOf("_");
-  return idx >= 0 ? id.slice(idx + 1) : id;
-}
-
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ address: string }> }
 ): Promise<NextResponse> {
   await connection();
+
+  const rateLimited = enforceApiRateLimit(request);
+  if (rateLimited) return rateLimited;
 
   const { address: rawAddress } = await context.params;
   const parsedAddr = tokenAddressSchema.safeParse(rawAddress);
@@ -153,27 +152,10 @@ export async function GET(
           ),
           null);
 
-    // Select top liquidity pool for deep volume/composition/lock inspection,
-    // preferring organic non-spoof pools over inflated-reserve/low-volume pools
-    const sortedIncludedPools = [...overview.topPools].sort((a, b) => {
-      const aSpoof = assessPoolIntegrity({
-        liquidityUsd: a.reserveInUsd,
-        volume24hUsd: a.volume24hUsd,
-      }).isIlliquidOrSuspectedSpoof
-        ? 1
-        : 0;
-      const bSpoof = assessPoolIntegrity({
-        liquidityUsd: b.reserveInUsd,
-        volume24hUsd: b.volume24hUsd,
-      }).isIlliquidOrSuspectedSpoof
-        ? 1
-        : 0;
-      if (aSpoof !== bSpoof) return aSpoof - bSpoof;
-      return (b.reserveInUsd ?? 0) - (a.reserveInUsd ?? 0);
-    });
+    // Share the exact same deterministic primary pool selection as /api/leaderboard
+    const primaryPool = selectPrimaryPool(overview.topPools);
     const topPoolCandidate =
-      sortedIncludedPools[0]?.poolAddress ??
-      stripSolanaPrefix(overview.topPoolIds[0]);
+      primaryPool?.poolAddress ?? stripSolanaPrefix(overview.topPoolIds[0]);
 
     let topPool: PoolDetailResult | null = null;
     if (topPoolCandidate && isValidSolanaPublicKey(topPoolCandidate)) {
@@ -218,18 +200,18 @@ export async function GET(
     const currentPriceUsd =
       overview.priceUsd ??
       poolDerivedPrice ??
-      sortedIncludedPools[0]?.baseTokenPriceUsd ??
+      primaryPool?.baseTokenPriceUsd ??
       0;
 
     const poolLiquidityUsd =
       topPool?.reserveInUsd ??
-      sortedIncludedPools[0]?.reserveInUsd ??
+      primaryPool?.reserveInUsd ??
       overview.totalReserveInUsd ??
       null;
     const volume24hUsd =
       topPool?.volumeUsd.h24 ??
       overview.volume24hUsd ??
-      sortedIncludedPools[0]?.volume24hUsd ??
+      primaryPool?.volume24hUsd ??
       null;
 
     const analysis = analyzeCostWall({
@@ -248,7 +230,7 @@ export async function GET(
 
     const priceChange24hPct =
       topPool?.priceChangePercentage.h24 ??
-      sortedIncludedPools[0]?.priceChangePercentage24h ??
+      primaryPool?.priceChangePercentage24h ??
       null;
 
     const pricedWhalesWithLinks = analysis.pricedWhales.map((w) => ({

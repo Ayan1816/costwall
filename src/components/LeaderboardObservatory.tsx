@@ -2394,6 +2394,10 @@ export function LeaderboardObservatory() {
                                     locked
                                   </span>
                                 </div>
+                              ) : row.isIlliquidOrSuspectedSpoof ? (
+                                <div className="mt-0.5 text-[11px] text-[#F59E0B]">
+                                  OH/Liq N/A · spoof
+                                </div>
                               ) : row.overhangToLiquidityRatio !== null ? (
                                 <div className="mt-0.5 text-[11px] text-[#8B95A5]">
                                   {row.overhangToLiquidityRatio.toFixed(2)}×

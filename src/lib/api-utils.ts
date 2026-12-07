@@ -136,6 +136,15 @@ export function parseBaseSymbolFromPoolName(poolName: string | null | undefined)
 }
 
 /**
+ * Strips CoinGecko's network prefix (e.g. `solana_7GCih...` -> `7GCih...`).
+ */
+export function stripSolanaPrefix(id: string | null | undefined): string | null {
+  if (!id) return null;
+  const idx = id.indexOf("_");
+  return idx >= 0 ? id.slice(idx + 1) || null : id;
+}
+
+/**
  * Common Solana quote / stablecoin / wrapped-major / LST mints excluded from the
  * default long-tail leaderboard so discovery focuses on genuine Solana long-tail tokens.
  */

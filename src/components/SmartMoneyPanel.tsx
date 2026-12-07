@@ -1083,25 +1083,29 @@ export function SmartMoneyPanel({
                     }`}
                   >
                     {poolIntegrity?.isIlliquidOrSuspectedSpoof
-                      ? "Reported Reserve (Inflated)"
+                      ? `Actual ${
+                          parseQuoteSymbolFromPoolName(topPool.name) ?? "Quote"
+                        } Depth`
                       : "Pool Liquidity"}
                   </div>
-                  <div className="mt-0.5 font-mono text-base font-medium tabular-nums text-[#F4F1EA]">
-                    {formatCompactUsd(topPool.reserveInUsd)}
+                  <div
+                    className={`mt-0.5 font-mono text-base font-medium tabular-nums ${
+                      poolIntegrity?.isIlliquidOrSuspectedSpoof
+                        ? poolIntegrity.isSuspectedSpoof
+                          ? "text-[#FCA5A5]"
+                          : "text-[#FDE68A]"
+                        : "text-[#F4F1EA]"
+                    }`}
+                  >
+                    {poolIntegrity?.isIlliquidOrSuspectedSpoof
+                      ? topPool.quoteTokenLiquidityUsd !== null
+                        ? formatCompactUsd(topPool.quoteTokenLiquidityUsd)
+                        : "Unverified"
+                      : formatCompactUsd(topPool.reserveInUsd)}
                   </div>
                   {poolIntegrity?.isIlliquidOrSuspectedSpoof ? (
-                    <div
-                      className={`mt-0.5 font-mono text-[11px] tabular-nums ${
-                        poolIntegrity.isSuspectedSpoof
-                          ? "text-[#F87171]"
-                          : "text-[#FBBF24]"
-                      }`}
-                    >
-                      {topPool.quoteTokenLiquidityUsd !== null
-                        ? `Actual ${
-                            parseQuoteSymbolFromPoolName(topPool.name) ?? "Quote"
-                          } depth: ${formatCompactUsd(topPool.quoteTokenLiquidityUsd)}`
-                        : "Inflated / unverified pool reserve"}
+                    <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[#8B95A5]">
+                      CoinGecko reported: {formatCompactUsd(topPool.reserveInUsd)}
                     </div>
                   ) : (
                     topPool.baseTokenLiquidityUsd !== null &&

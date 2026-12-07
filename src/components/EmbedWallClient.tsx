@@ -14,6 +14,7 @@ import {
   formatPct,
   formatSignedPct,
   formatUsdPrice,
+  parseQuoteSymbolFromPoolName,
 } from "@/lib/format";
 import { CostBasisWallChart } from "@/components/CostBasisWallChart";
 import { CoinGeckoAttribution } from "@/components/CoinGeckoAttribution";
@@ -244,6 +245,14 @@ export function EmbedWallClient({ address }: EmbedWallClientProps) {
     data.poolIntegrity?.isIlliquidOrSuspectedSpoof
   );
   const isSuspectedSpoof = Boolean(data.poolIntegrity?.isSuspectedSpoof);
+  const poolLiquidityUsd =
+    data.topPool?.reserveInUsd ?? data.token.totalReserveInUsd ?? null;
+  const quoteReserveUsd =
+    data.topPool?.quoteTokenLiquidityUsd ??
+    data.poolIntegrity?.quoteReserveUsd ??
+    null;
+  const quoteSymbol =
+    parseQuoteSymbolFromPoolName(data.topPool?.name) ?? "Quote";
   const showLogo = Boolean(
     data.token.imageUrl && failedLogoUrl !== data.token.imageUrl
   );
@@ -408,6 +417,11 @@ export function EmbedWallClient({ address }: EmbedWallClientProps) {
               data.costWall.underwaterResistanceSupplyPct
             }
             costBasisCoveragePct={data.costWall.costBasisCoveragePct}
+            isIlliquidOrSuspectedSpoof={isSpoofOrIlliquid}
+            isSuspectedSpoof={isSuspectedSpoof}
+            quoteReserveUsd={quoteReserveUsd}
+            quoteSymbol={quoteSymbol}
+            reportedReserveUsd={poolLiquidityUsd}
             compact
           />
         </div>

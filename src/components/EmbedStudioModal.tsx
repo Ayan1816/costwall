@@ -1016,7 +1016,7 @@ export function EmbedStudioModal({
                             }}
                           >
                             {isSpoofOrIlliquid
-                              ? "Reported Reserve (Inflated)"
+                              ? `Actual ${quoteSymbol} Depth`
                               : "Overhang / Liquidity"}
                           </div>
                           <div
@@ -1030,7 +1030,9 @@ export function EmbedStudioModal({
                             }}
                           >
                             {isSpoofOrIlliquid
-                              ? formatCompactUsd(poolLiquidityUsd)
+                              ? quoteReserveUsd !== null
+                                ? formatCompactUsd(quoteReserveUsd)
+                                : "N/A"
                               : data.costWall.overhangToLiquidityRatio !== null
                               ? `${data.costWall.overhangToLiquidityRatio.toFixed(2)}×`
                               : "—"}
@@ -1038,17 +1040,11 @@ export function EmbedStudioModal({
                           <div
                             className="mt-0.5 truncate font-mono text-[11px] tabular-nums"
                             style={{
-                              color: isSpoofOrIlliquid
-                                ? isSuspectedSpoof
-                                  ? "#F87171"
-                                  : "#FBBF24"
-                                : "#8B95A5",
+                              color: "#8B95A5",
                             }}
                           >
                             {isSpoofOrIlliquid
-                              ? quoteReserveUsd !== null
-                                ? `${quoteSymbol} depth ${formatCompactUsd(quoteReserveUsd)} · Spoof risk`
-                                : "Inflated reserve · Unverified"
+                              ? `CG reported ${formatCompactUsd(poolLiquidityUsd)} · Ratio N/A`
                               : `Pool Liq ${formatCompactUsd(poolLiquidityUsd)}`}
                           </div>
                         </div>

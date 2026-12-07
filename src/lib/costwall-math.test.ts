@@ -19,7 +19,9 @@ import {
   KNOWN_SOLANA_BURN_ADDRESSES,
   KNOWN_SOLANA_CEX_ADDRESSES,
   KNOWN_SOLANA_LP_AUTHORITIES,
+  meetsLeaderboardCoverageGate,
   rankSearchTokenRows,
+  selectPrimaryPool,
 } from "./costwall-math";
 
 function makeHolder(overrides: Partial<TokenHolderRecord> & { address: string }): TokenHolderRecord {
@@ -1162,5 +1164,139 @@ describe("computeHolderTrajectoryMetrics — timestamp-based 7D delta", () => {
       makeHolderChart([1_000, 1_100, 1_200, 1_300])
     );
     expect(shortMetrics.recent7dChangePct).toBeNull();
+  });
+});
+
+describe("selectPrimaryPool — deterministic primary pool selection", () => {
+  it("picks the exact same deepest organic pool regardless of input order and rejects spoof/illiquid pools", () => {
+    const spoofPool = {
+      poolAddress: "SpoofPool1111111111111111111111111111111111",
+      reserveInUsd: 216_500_000,
+      volume24hUsd: 59.86,
+    };
+    const illiquidPool = {
+      poolAddress: "IlliqPool1111111111111111111111111111111111",
+      reserveInUsd: 1_200_000,
+      volume24hUsd: 400,
+    };
+    const smallerOrganicPool = {
+      poolAddress: "SmallOrgPool1111111111111111111111111111111",
+      reserveInUsd: 180_000,
+      volume24hUsd: 950_000,
+    };
+    const primaryOrganicPool = {
+      poolAddress: "MainOrgPool11111111111111111111111111111111",
+      reserveInUsd: 640_000,
+      volume24hUsd: 520_000,
+    };
+
+    const orderA = [spoofPool, illiquidPool, smallerOrganicPool, primaryOrganicPool];
+    const orderB = [primaryOrganicPool, smallerOrganicPool, illiquidPool, spoofPool];
+    const orderC = [smallerOrganicPool, spoofPool, primaryOrganicPool, illiquidPool];
+
+    expect(selectPrimaryPool(orderA)?.poolAddress).toBe(primaryOrganicPool.poolAddress);
+    expect(selectPrimaryPool(orderB)?.poolAddress).toBe(primaryOrganicPool.poolAddress);
+    expect(selectPrimaryPool(orderC)?.poolAddress).toBe(primaryOrganicPool.poolAddress);
+    expect(selectPrimaryPool([])).toBeNull();
+  });
+
+  it("supports megafilter volumeUsd.h24 shape, breaks liquidity ties by 24h volume, and breaks exact ties deterministically by address", () => {
+    const poolHighVol = {
+      poolAddress: "PoolZ11111111111111111111111111111111111111",
+      reserveInUsd: 500_000,
+      volumeUsd: { h24: 800_000 },
+    };
+    const poolLowVol = {
+      poolAddress: "PoolA11111111111111111111111111111111111111",
+      reserveInUsd: 500_000,
+      volumeUsd: { h24: 150_000 },
+    };
+    expect(selectPrimaryPool([poolLowVol, poolHighVol])?.poolAddress).toBe(
+      poolHighVol.poolAddress
+    );
+
+    const tieB = {
+      poolAddress: "PoolB11111111111111111111111111111111111111",
+      reserveInUsd: 300_000,
+      volume24hUsd: 100_000,
+    };
+    const tieA = {
+      poolAddress: "PoolA11111111111111111111111111111111111111",
+      reserveInUsd: 300_000,
+      volume24hUsd: 100_000,
+    };
+    expect(selectPrimaryPool([tieB, tieA])?.poolAddress).toBe(tieA.poolAddress);
+    expect(selectPrimaryPool([tieA, tieB])?.poolAddress).toBe(tieA.poolAddress);
+  });
+
+  it("prefers illiquid real pools over suspected spoof pools, and higher real volume when all pools are suspected spoof", () => {
+    const spoofZeroVol = {
+      poolAddress: "SpoofZero1111111111111111111111111111111111",
+      reserveInUsd: 500_000_000,
+      volume24hUsd: 0,
+    };
+    const spoofSomeVol = {
+      poolAddress: "SpoofVol11111111111111111111111111111111111",
+      reserveInUsd: 5_000_000,
+      volume24hUsd: 2_500,
+    };
+    const illiquidOnly = {
+      poolAddress: "IlliqOnly1111111111111111111111111111111111",
+      reserveInUsd: 25_000,
+      volume24hUsd: 400,
+    };
+
+    expect(selectPrimaryPool([spoofZeroVol, spoofSomeVol, illiquidOnly])?.poolAddress).toBe(
+      illiquidOnly.poolAddress
+    );
+    expect(selectPrimaryPool([spoofZeroVol, spoofSomeVol])?.poolAddress).toBe(
+      spoofSomeVol.poolAddress
+    );
+  });
+});
+
+describe("meetsLeaderboardCoverageGate — default top-10 leaderboard quality filter", () => {
+  it("requires >= 3 priced whales, >= 15% cost-basis coverage, and non-spoof/non-Insufficient Data status", () => {
+    expect(
+      meetsLeaderboardCoverageGate({
+        pricedWhaleCount: 3,
+        costBasisCoveragePct: 15,
+        isIlliquidOrSuspectedSpoof: false,
+        regimeClassification: "Healthy Accumulation",
+      })
+    ).toBe(true);
+
+    expect(
+      meetsLeaderboardCoverageGate({
+        pricedWhaleCount: 2,
+        costBasisCoveragePct: 45,
+        isIlliquidOrSuspectedSpoof: false,
+      })
+    ).toBe(false);
+
+    expect(
+      meetsLeaderboardCoverageGate({
+        pricedWhaleCount: 8,
+        costBasisCoveragePct: 14.9,
+        isIlliquidOrSuspectedSpoof: false,
+      })
+    ).toBe(false);
+
+    expect(
+      meetsLeaderboardCoverageGate({
+        pricedWhaleCount: 10,
+        costBasisCoveragePct: 80,
+        isIlliquidOrSuspectedSpoof: true,
+      })
+    ).toBe(false);
+
+    expect(
+      meetsLeaderboardCoverageGate({
+        pricedWhaleCount: 10,
+        costBasisCoveragePct: 80,
+        isIlliquidOrSuspectedSpoof: false,
+        regimeClassification: "Insufficient Data",
+      })
+    ).toBe(false);
   });
 });

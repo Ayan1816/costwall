@@ -942,20 +942,28 @@ export function TokenObservatoryClient({
                   : "text-[#8B95A5]"
               }`}
             >
-              {isSpoofOrIlliquid ? "REPORTED RESERVE (INFLATED)" : "Pool Liquidity"}
+              {isSpoofOrIlliquid
+                ? `Actual ${quoteSymbol} Depth`
+                : "Pool Liquidity"}
             </p>
-            <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#F4F1EA]">
-              {formatCompactUsd(poolLiquidityUsd)}
+            <p
+              className={`mt-1 font-mono text-xl font-semibold tabular-nums ${
+                isSpoofOrIlliquid
+                  ? isSuspectedSpoof
+                    ? "text-[#FCA5A5]"
+                    : "text-[#FDE68A]"
+                  : "text-[#F4F1EA]"
+              }`}
+            >
+              {isSpoofOrIlliquid
+                ? quoteReserveUsd !== null
+                  ? formatCompactUsd(quoteReserveUsd)
+                  : "Unverified"
+                : formatCompactUsd(poolLiquidityUsd)}
             </p>
             {isSpoofOrIlliquid ? (
-              <p
-                className={`mt-0.5 font-mono text-xs tabular-nums ${
-                  isSuspectedSpoof ? "text-[#F87171]" : "text-[#FBBF24]"
-                }`}
-              >
-                {quoteReserveUsd !== null
-                  ? `Actual ${quoteSymbol} depth: ${formatCompactUsd(quoteReserveUsd)} · Reserve unverified`
-                  : `${poolIntegrity?.warningLabel ?? "Illiquid / spoof risk"} · Unverified depth`}
+              <p className="mt-0.5 font-mono text-xs tabular-nums text-[#8B95A5]">
+                CoinGecko reported: {formatCompactUsd(poolLiquidityUsd)}
               </p>
             ) : (
               <p className="mt-0.5 font-mono text-xs tabular-nums text-[#8B95A5]">
@@ -994,20 +1002,52 @@ export function TokenObservatoryClient({
             </p>
           </div>
 
-          <div className="rounded-lg border border-[#1D232C] bg-[#0B0E13] px-4 py-3">
-            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#8B95A5]">
-              {isSpoofOrIlliquid
-                ? "Overhang / Reported Res."
-                : "Overhang / Liquidity"}
+          <div
+            className={`rounded-lg border px-4 py-3 ${
+              isSpoofOrIlliquid
+                ? isSuspectedSpoof
+                  ? "border-[#EF4444]/40 bg-[#EF4444]/[0.05]"
+                  : "border-[#F59E0B]/40 bg-[#F59E0B]/[0.05]"
+                : "border-[#1D232C] bg-[#0B0E13]"
+            }`}
+          >
+            <p
+              className={`font-mono text-[11px] uppercase tracking-[0.14em] ${
+                isSpoofOrIlliquid
+                  ? isSuspectedSpoof
+                    ? "text-[#F87171]"
+                    : "text-[#FBBF24]"
+                  : "text-[#8B95A5]"
+              }`}
+            >
+              Overhang / Liquidity
             </p>
-            <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#F4F1EA]">
-              {costWall.overhangToLiquidityRatio !== null
+            <p
+              className={`mt-1 font-mono text-xl font-semibold tabular-nums ${
+                isSpoofOrIlliquid ? "text-[#A8B2C1]" : "text-[#F4F1EA]"
+              }`}
+            >
+              {isSpoofOrIlliquid
+                ? "N/A"
+                : costWall.overhangToLiquidityRatio !== null
                 ? `${costWall.overhangToLiquidityRatio.toFixed(2)}×`
                 : "—"}
             </p>
-            <p className="mt-0.5 font-mono text-xs tabular-nums text-[#8B95A5]">
-              {whales.priced.length} priced whales ·{" "}
-              {formatPct(costWall.costBasisCoveragePct, 0)} coverage
+            <p
+              className={`mt-0.5 font-mono text-xs tabular-nums ${
+                isSpoofOrIlliquid
+                  ? isSuspectedSpoof
+                    ? "text-[#F87171]"
+                    : "text-[#FBBF24]"
+                  : "text-[#8B95A5]"
+              }`}
+            >
+              {isSpoofOrIlliquid
+                ? "Suppressed — spoof reserve"
+                : `${whales.priced.length} priced whales · ${formatPct(
+                    costWall.costBasisCoveragePct,
+                    0
+                  )} coverage`}
             </p>
           </div>
         </div>
@@ -1255,6 +1295,11 @@ export function TokenObservatoryClient({
           underwaterResistanceUsd={costWall.underwaterResistanceUsd}
           underwaterResistanceSupplyPct={costWall.underwaterResistanceSupplyPct}
           costBasisCoveragePct={costWall.costBasisCoveragePct}
+          isIlliquidOrSuspectedSpoof={isSpoofOrIlliquid}
+          isSuspectedSpoof={isSuspectedSpoof}
+          quoteReserveUsd={quoteReserveUsd}
+          quoteSymbol={quoteSymbol}
+          reportedReserveUsd={poolLiquidityUsd}
           userEntryLine={userEntryLine}
           onSelectBucket={handleSelectBucket}
         />

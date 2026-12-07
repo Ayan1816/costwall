@@ -147,6 +147,19 @@ export const MIN_REGIME_COST_BASIS_COVERAGE_PCT = 10;
 export const MEDIUM_CONFIDENCE_MIN_COVERAGE_PCT = 20;
 export const HIGH_CONFIDENCE_MIN_COVERAGE_PCT = 35;
 
+export const LEADERBOARD_MIN_PRICED_WHALES = 3;
+export const LEADERBOARD_MIN_COVERAGE_PCT = 15;
+
+export interface PrimaryPoolCandidate {
+  poolAddress?: string | null;
+  address?: string | null;
+  reserveInUsd?: number | null;
+  volume24hUsd?: number | null;
+  volumeUsd?: { h24?: number | null } | null;
+  quoteTokenLiquidityUsd?: number | null;
+  name?: string | null;
+}
+
 /**
  * Major wrapped assets, stablecoins, and liquid staking SOL derivatives excluded
  * from the default Long-Tail Overhang Leaderboard so discovery highlights genuine
@@ -1210,6 +1223,124 @@ export function assessPoolIntegrity(params: {
     liquidityToVolumeRatio,
     quoteReserveUsd,
   };
+}
+
+function normalizeCandidateNumber(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : null;
+}
+
+function extractPoolVolume24hUsd(pool: PrimaryPoolCandidate): number | null {
+  const direct = normalizeCandidateNumber(pool.volume24hUsd);
+  if (direct !== null) return direct;
+  return normalizeCandidateNumber(pool.volumeUsd?.h24);
+}
+
+function extractPoolAddress(pool: PrimaryPoolCandidate): string {
+  return (pool.poolAddress ?? pool.address ?? "").trim();
+}
+
+/**
+ * Strict, order-independent comparator used by `selectPrimaryPool` across both
+ * `/api/leaderboard` and `/api/token/[address]` so both surfaces always pick
+ * the exact same primary liquidity pool for any Solana token.
+ *
+ * Ordering:
+ *  1. Integrity tier: organic pools (0) > illiquid non-spoof (1) > suspected spoof (2)
+ *  2. Within suspected spoof pools: higher real 24h volume first, then reserve
+ *  3. Within organic / illiquid pools: deeper pool liquidity (reserveInUsd) first,
+ *     then higher 24h volume
+ *  4. Deterministic ASCII poolAddress tie-breaker
+ */
+export function comparePrimaryPoolCandidates(
+  a: PrimaryPoolCandidate,
+  b: PrimaryPoolCandidate
+): number {
+  const liqA = normalizeCandidateNumber(a.reserveInUsd);
+  const liqB = normalizeCandidateNumber(b.reserveInUsd);
+  const volA = extractPoolVolume24hUsd(a);
+  const volB = extractPoolVolume24hUsd(b);
+
+  const intA = assessPoolIntegrity({
+    liquidityUsd: liqA,
+    volume24hUsd: volA,
+    quoteTokenLiquidityUsd: a.quoteTokenLiquidityUsd,
+  });
+  const intB = assessPoolIntegrity({
+    liquidityUsd: liqB,
+    volume24hUsd: volB,
+    quoteTokenLiquidityUsd: b.quoteTokenLiquidityUsd,
+  });
+
+  const tierA = intA.isSuspectedSpoof ? 2 : intA.isIlliquid ? 1 : 0;
+  const tierB = intB.isSuspectedSpoof ? 2 : intB.isIlliquid ? 1 : 0;
+  if (tierA !== tierB) return tierA - tierB;
+
+  const sortLiqA = liqA ?? -1;
+  const sortLiqB = liqB ?? -1;
+  const sortVolA = volA ?? -1;
+  const sortVolB = volB ?? -1;
+
+  if (tierA === 2) {
+    if (sortVolB !== sortVolA) return sortVolB - sortVolA;
+    if (sortLiqB !== sortLiqA) return sortLiqB - sortLiqA;
+  } else {
+    if (sortLiqB !== sortLiqA) return sortLiqB - sortLiqA;
+    if (sortVolB !== sortVolA) return sortVolB - sortVolA;
+  }
+
+  const addrA = extractPoolAddress(a);
+  const addrB = extractPoolAddress(b);
+  if (addrA !== addrB) return addrA < addrB ? -1 : 1;
+  return 0;
+}
+
+/**
+ * Deterministically selects a single primary Solana liquidity pool from a list
+ * of candidate pools. Independent of input ordering.
+ */
+export function selectPrimaryPool<T extends PrimaryPoolCandidate>(
+  pools: readonly T[]
+): T | null {
+  if (!pools || pools.length === 0) return null;
+  let best = pools[0];
+  for (let i = 1; i < pools.length; i++) {
+    const candidate = pools[i];
+    if (comparePrimaryPoolCandidates(candidate, best) < 0) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+/**
+ * Default Long-Tail Overhang Leaderboard quality gate: requires an organic
+ * (non-spoof/non-illiquid) pool, at least 3 priced non-LP whales, and at least
+ * 15% cost-basis supply coverage so the landing table highlights tokens with
+ * substantive cost-basis walls rather than Insufficient Data rows.
+ */
+export function meetsLeaderboardCoverageGate(params: {
+  pricedWhaleCount: number;
+  costBasisCoveragePct: number;
+  isIlliquidOrSuspectedSpoof?: boolean;
+  regimeClassification?: MarketRegimeLabel;
+}): boolean {
+  if (params.isIlliquidOrSuspectedSpoof) return false;
+  if (params.regimeClassification === "Insufficient Data") return false;
+  if (
+    !Number.isFinite(params.pricedWhaleCount) ||
+    params.pricedWhaleCount < LEADERBOARD_MIN_PRICED_WHALES
+  ) {
+    return false;
+  }
+  if (
+    !Number.isFinite(params.costBasisCoveragePct) ||
+    params.costBasisCoveragePct < LEADERBOARD_MIN_COVERAGE_PCT
+  ) {
+    return false;
+  }
+  return true;
 }
 
 /**

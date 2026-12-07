@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   Crosshair,
   FilterX,
   Info,
@@ -29,6 +30,11 @@ export interface CostBasisWallChartProps {
   underwaterResistanceUsd: number;
   underwaterResistanceSupplyPct: number;
   costBasisCoveragePct: number;
+  isIlliquidOrSuspectedSpoof?: boolean;
+  isSuspectedSpoof?: boolean;
+  quoteReserveUsd?: number | null;
+  quoteSymbol?: string | null;
+  reportedReserveUsd?: number | null;
   userEntryLine?: {
     priceUsd: number;
     walletAddress?: string;
@@ -207,6 +213,11 @@ export function CostBasisWallChart({
   underwaterResistanceUsd,
   underwaterResistanceSupplyPct,
   costBasisCoveragePct,
+  isIlliquidOrSuspectedSpoof = false,
+  isSuspectedSpoof = false,
+  quoteReserveUsd = null,
+  quoteSymbol = null,
+  reportedReserveUsd = null,
   userEntryLine,
   compact = false,
   onSelectBucket,
@@ -634,6 +645,7 @@ export function CostBasisWallChart({
               {formatPct(profitOverhangSupplyPct, 2)} supply ·{" "}
               {inProfitWhaleCount}{" "}
               {inProfitWhaleCount === 1 ? "whale" : "whales"}
+              {isIlliquidOrSuspectedSpoof ? " · unverified spot" : ""}
             </div>
           </div>
 
@@ -649,6 +661,7 @@ export function CostBasisWallChart({
               {formatPct(underwaterResistanceSupplyPct, 2)} supply ·{" "}
               {underwaterWhaleCount}{" "}
               {underwaterWhaleCount === 1 ? "whale" : "whales"}
+              {isIlliquidOrSuspectedSpoof ? " · unverified spot" : ""}
             </div>
           </div>
 
@@ -696,6 +709,41 @@ export function CostBasisWallChart({
               Priced share of tracked non-LP top-40 supply
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Spoof / Illiquid Reserve Depth & Suppressed Ratio Strip */}
+      {isIlliquidOrSuspectedSpoof && (
+        <div
+          role="status"
+          className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-sm border px-3 py-2 font-mono text-[11px] tabular-nums ${
+            compact ? "mt-2.5" : "mt-3.5"
+          } ${
+            isSuspectedSpoof
+              ? "border-[#EF4444]/40 bg-[#EF4444]/[0.07] text-[#FCA5A5]"
+              : "border-[#F59E0B]/40 bg-[#F59E0B]/[0.07] text-[#FDE68A]"
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <span className="inline-flex items-center gap-1.5 font-semibold">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              {quoteReserveUsd !== null
+                ? `Actual ${quoteSymbol || "Quote"} depth: ${formatCompactUsd(
+                    quoteReserveUsd
+                  )}`
+                : "Actual quote depth unverified"}
+            </span>
+            {reportedReserveUsd !== null && (
+              <span className="text-[#8B95A5]">
+                (CoinGecko reported: {formatCompactUsd(reportedReserveUsd)})
+              </span>
+            )}
+          </div>
+          <span className="text-[#CBD5E1]">
+            Overhang / Liquidity:{" "}
+            <strong className="font-semibold text-[#F4F1EA]">N/A</strong>{" "}
+            <span className="text-[#8B95A5]">(Suppressed — spoof reserve)</span>
+          </span>
         </div>
       )}
 
