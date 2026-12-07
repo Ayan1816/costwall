@@ -365,26 +365,6 @@ export default function OpenGraphImage() {
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <div
-              style={{
-                width: "18px",
-                height: "18px",
-                borderRadius: "9999px",
-                backgroundColor: "#8DC63F",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <div
-                style={{
-                  width: "6px",
-                  height: "6px",
-                  borderRadius: "9999px",
-                  backgroundColor: "#1A2E05",
-                }}
-              />
-            </div>
             <span style={{ color: "#F4F1EA", fontWeight: 600 }}>
               Data powered by CoinGecko
             </span>

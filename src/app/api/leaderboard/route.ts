@@ -17,6 +17,7 @@ import {
   analyzeCostWall,
   assessPoolIntegrity,
   COSTWALL_HEURISTIC_DISCLAIMER,
+  isExcludedLeaderboardMajorToken,
   rankSearchTokenRows,
   type MarketRegimeLabel,
   type RegimeConfidence,
@@ -31,7 +32,7 @@ import {
   coinGeckoErrorToResponse,
   mapWithConcurrency,
   parseBaseSymbolFromPoolName,
-  SOLANA_QUOTE_BASE_MINTS,
+  PUBLIC_EDGE_CACHE_HEADERS,
 } from "@/lib/api-utils";
 
 const LEADERBOARD_CACHE_TTL_MS = 120_000;
@@ -122,7 +123,15 @@ function selectTopUniqueSolanaPools(
   for (const pool of pools) {
     const mint = pool.baseTokenAddress?.trim();
     if (!mint) continue;
-    if (SOLANA_QUOTE_BASE_MINTS.has(mint)) continue;
+    if (
+      isExcludedLeaderboardMajorToken({
+        address: mint,
+        symbol: pool.baseToken?.symbol,
+        poolName: pool.name,
+      })
+    ) {
+      continue;
+    }
     if (!isValidSolanaPublicKey(mint)) continue;
 
     const existing = bestByMint.get(mint);
@@ -164,14 +173,35 @@ async function computeFreshLeaderboard(): Promise<CachedLeaderboardPayload> {
     checks: "good_gt_score",
   });
 
-  const selectedPools = selectTopUniqueSolanaPools(
-    megafilter.pools,
+  let candidatePools = megafilter.pools;
+  let selectedPools = selectTopUniqueSolanaPools(
+    candidatePools,
     LEADERBOARD_TOKEN_LIMIT
   );
 
   const endpointsCalled = new Set<string>([
     "/onchain/pools/megafilter?networks=solana&checks=good_gt_score&include=base_token,dex",
   ]);
+
+  if (selectedPools.length < LEADERBOARD_TOKEN_LIMIT) {
+    try {
+      const page2 = await getMegafilterPools({
+        networks: "solana",
+        checks: "good_gt_score",
+        page: 2,
+      });
+      endpointsCalled.add(
+        "/onchain/pools/megafilter?networks=solana&checks=good_gt_score&include=base_token,dex&page=2"
+      );
+      candidatePools = [...candidatePools, ...page2.pools];
+      selectedPools = selectTopUniqueSolanaPools(
+        candidatePools,
+        LEADERBOARD_TOKEN_LIMIT
+      );
+    } catch {
+      // Keep page 1 long-tail candidates if page 2 is unavailable
+    }
+  }
 
   const enrichedRows = await mapWithConcurrency(
     selectedPools,
@@ -235,6 +265,7 @@ async function computeFreshLeaderboard(): Promise<CachedLeaderboardPayload> {
         netBuyVolume24hUsd,
         volume24hUsd,
         poolLiquidityUsd: liquidityUsd,
+        quoteTokenLiquidityUsd: poolDetail?.quoteTokenLiquidityUsd ?? null,
         lockedLiquidityPercentage,
       });
 
@@ -334,19 +365,22 @@ async function handleSearchQuery(query: string): Promise<NextResponse> {
         overviewRes.reason instanceof CoinGeckoApiError &&
         overviewRes.reason.code === "NOT_FOUND"
       ) {
-        return NextResponse.json({
-          mode: "search",
-          query,
-          matchType: "mint_address",
-          results: [] as SearchTokenRow[],
-          message: "No indexed Solana pools were found for this token mint address.",
-          disclaimer: COSTWALL_HEURISTIC_DISCLAIMER,
-          provenance: {
-            fetchedAt,
-            attribution: COINGECKO_ATTRIBUTION,
-            endpointsCalled,
+        return NextResponse.json(
+          {
+            mode: "search",
+            query,
+            matchType: "mint_address",
+            results: [] as SearchTokenRow[],
+            message: "No indexed Solana pools were found for this token mint address.",
+            disclaimer: COSTWALL_HEURISTIC_DISCLAIMER,
+            provenance: {
+              fetchedAt,
+              attribution: COINGECKO_ATTRIBUTION,
+              endpointsCalled,
+            },
           },
-        });
+          { headers: PUBLIC_EDGE_CACHE_HEADERS }
+        );
       }
       return coinGeckoErrorToResponse(overviewRes.reason);
     }
@@ -402,18 +436,21 @@ async function handleSearchQuery(query: string): Promise<NextResponse> {
       solscanUrl: solscanTokenUrl(overview.address),
     };
 
-    return NextResponse.json({
-      mode: "search",
-      query,
-      matchType: "mint_address",
-      results: [row],
-      disclaimer: COSTWALL_HEURISTIC_DISCLAIMER,
-      provenance: {
-        fetchedAt,
-        attribution: COINGECKO_ATTRIBUTION,
-        endpointsCalled,
+    return NextResponse.json(
+      {
+        mode: "search",
+        query,
+        matchType: "mint_address",
+        results: [row],
+        disclaimer: COSTWALL_HEURISTIC_DISCLAIMER,
+        provenance: {
+          fetchedAt,
+          attribution: COINGECKO_ATTRIBUTION,
+          endpointsCalled,
+        },
       },
-    });
+      { headers: PUBLIC_EDGE_CACHE_HEADERS }
+    );
   }
 
   // Name or symbol search via CoinGecko /onchain/search/pools
@@ -482,20 +519,23 @@ async function handleSearchQuery(query: string): Promise<NextResponse> {
     15
   );
 
-  return NextResponse.json({
-    mode: "search",
-    query,
-    matchType: "query",
-    results,
-    disclaimer: COSTWALL_HEURISTIC_DISCLAIMER,
-    provenance: {
-      fetchedAt,
-      attribution: COINGECKO_ATTRIBUTION,
-      endpointsCalled: [
-        `/onchain/search/pools?query=${encodeURIComponent(query)}&network=solana&include=base_token,dex`,
-      ],
+  return NextResponse.json(
+    {
+      mode: "search",
+      query,
+      matchType: "query",
+      results,
+      disclaimer: COSTWALL_HEURISTIC_DISCLAIMER,
+      provenance: {
+        fetchedAt,
+        attribution: COINGECKO_ATTRIBUTION,
+        endpointsCalled: [
+          `/onchain/search/pools?query=${encodeURIComponent(query)}&network=solana&include=base_token,dex`,
+        ],
+      },
     },
-  });
+    { headers: PUBLIC_EDGE_CACHE_HEADERS }
+  );
 }
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
@@ -521,17 +561,20 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     const now = Date.now();
     if (cachedLeaderboard && now < cachedLeaderboard.expiresAt) {
-      return NextResponse.json({
-        mode: "leaderboard",
-        tokens: cachedLeaderboard.tokens,
-        cached: true,
-        disclaimer: COSTWALL_HEURISTIC_DISCLAIMER,
-        provenance: {
-          fetchedAt: cachedLeaderboard.fetchedAt,
-          attribution: COINGECKO_ATTRIBUTION,
-          endpointsCalled: cachedLeaderboard.endpointsCalled,
+      return NextResponse.json(
+        {
+          mode: "leaderboard",
+          tokens: cachedLeaderboard.tokens,
+          cached: true,
+          disclaimer: COSTWALL_HEURISTIC_DISCLAIMER,
+          provenance: {
+            fetchedAt: cachedLeaderboard.fetchedAt,
+            attribution: COINGECKO_ATTRIBUTION,
+            endpointsCalled: cachedLeaderboard.endpointsCalled,
+          },
         },
-      });
+        { headers: PUBLIC_EDGE_CACHE_HEADERS }
+      );
     }
 
     if (!inFlightLeaderboard) {
@@ -546,17 +589,20 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     }
 
     const fresh = await inFlightLeaderboard;
-    return NextResponse.json({
-      mode: "leaderboard",
-      tokens: fresh.tokens,
-      cached: false,
-      disclaimer: COSTWALL_HEURISTIC_DISCLAIMER,
-      provenance: {
-        fetchedAt: fresh.fetchedAt,
-        attribution: COINGECKO_ATTRIBUTION,
-        endpointsCalled: fresh.endpointsCalled,
+    return NextResponse.json(
+      {
+        mode: "leaderboard",
+        tokens: fresh.tokens,
+        cached: false,
+        disclaimer: COSTWALL_HEURISTIC_DISCLAIMER,
+        provenance: {
+          fetchedAt: fresh.fetchedAt,
+          attribution: COINGECKO_ATTRIBUTION,
+          endpointsCalled: fresh.endpointsCalled,
+        },
       },
-    });
+      { headers: PUBLIC_EDGE_CACHE_HEADERS }
+    );
   } catch (err) {
     return coinGeckoErrorToResponse(err);
   }

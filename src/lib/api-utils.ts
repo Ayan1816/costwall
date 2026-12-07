@@ -1,10 +1,15 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { CoinGeckoApiError } from "./coingecko";
+import { EXCLUDED_LEADERBOARD_MAJOR_MINTS } from "./costwall-math";
 
 export const COINGECKO_ATTRIBUTION = {
   text: "Data powered by CoinGecko",
   url: "https://www.coingecko.com",
+} as const;
+
+export const PUBLIC_EDGE_CACHE_HEADERS = {
+  "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
 } as const;
 
 export interface ApiErrorBody {
@@ -131,14 +136,7 @@ export function parseBaseSymbolFromPoolName(poolName: string | null | undefined)
 }
 
 /**
- * Common Solana base quote / stablecoin / native-wrapped mints excluded from the
- * long-tail leaderboard so discovery focuses on actual Solana tokens.
+ * Common Solana quote / stablecoin / wrapped-major / LST mints excluded from the
+ * default long-tail leaderboard so discovery focuses on genuine Solana long-tail tokens.
  */
-export const SOLANA_QUOTE_BASE_MINTS = new Set<string>([
-  "So11111111111111111111111111111111111111112", // WSOL
-  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // USDC
-  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // USDT
-  "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo", // PYUSD
-  "USDSwr9ApdHk5bvJKMjzff41FfuX8bSxdKcR81vTwcA", // USDS
-  "USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB", // USD1
-]);
+export const SOLANA_QUOTE_BASE_MINTS = EXCLUDED_LEADERBOARD_MAJOR_MINTS;

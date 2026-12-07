@@ -13,7 +13,9 @@ import {
   computeUserVsWhales,
   computeWeightedWhaleCostBasis,
   COSTWALL_HEURISTIC_DISCLAIMER,
+  EXCLUDED_LEADERBOARD_MAJOR_MINTS,
   filterWhaleHolders,
+  isExcludedLeaderboardMajorToken,
   KNOWN_SOLANA_BURN_ADDRESSES,
   KNOWN_SOLANA_CEX_ADDRESSES,
   KNOWN_SOLANA_LP_AUTHORITIES,
@@ -814,14 +816,14 @@ describe("classifyMarketRegime — transparent regime classification", () => {
     expect(twoWhales.regime.classification).toBe("Insufficient Data");
     expect(twoWhales.regime.confidence).toBe("INSUFFICIENT_DATA");
 
-    // 3 priced whales but < 5% cost-basis supply coverage -> Insufficient Data
+    // 3 priced whales but < 10% cost-basis supply coverage (e.g. 5.4% like Fartcoin) -> ALWAYS Insufficient Data
     const lowCoverage = analyzeCostWall({
       currentPriceUsd: 1.0,
       holders: [
-        makeHolder({ rank: 1, address: "GiantUnpriced", amount: 970_000, percentage: 30, averageBuyPriceUsd: null }),
-        makeHolder({ rank: 2, address: "Tiny1", amount: 10_000, percentage: 0.3, averageBuyPriceUsd: 0.9 }),
-        makeHolder({ rank: 3, address: "Tiny2", amount: 10_000, percentage: 0.3, averageBuyPriceUsd: 0.95 }),
-        makeHolder({ rank: 4, address: "Tiny3", amount: 10_000, percentage: 0.3, averageBuyPriceUsd: 1.05 }),
+        makeHolder({ rank: 1, address: "GiantUnpriced", amount: 946_000, percentage: 30, averageBuyPriceUsd: null }),
+        makeHolder({ rank: 2, address: "Tiny1", amount: 18_000, percentage: 0.6, averageBuyPriceUsd: 0.9 }),
+        makeHolder({ rank: 3, address: "Tiny2", amount: 18_000, percentage: 0.6, averageBuyPriceUsd: 0.95 }),
+        makeHolder({ rank: 4, address: "Tiny3", amount: 18_000, percentage: 0.6, averageBuyPriceUsd: 1.05 }),
       ],
       topTraders: bullishTraders,
       holdersChart: growingHolders,
@@ -832,9 +834,151 @@ describe("classifyMarketRegime — transparent regime classification", () => {
     });
 
     expect(lowCoverage.pricedWhales).toHaveLength(3);
-    expect(lowCoverage.costBasisCoveragePct).toBeCloseTo(3.0, 4);
+    expect(lowCoverage.costBasisCoveragePct).toBeCloseTo(5.4, 4);
     expect(lowCoverage.regime.classification).toBe("Insufficient Data");
     expect(lowCoverage.regime.confidence).toBe("INSUFFICIENT_DATA");
+  });
+
+  it("caps confidence at LOW for 10% <= coverage < 20% even with 5 strong bullish signals", () => {
+    const bullishTraders: TokenTraderRecord[] = [
+      makeTrader({ address: "T1", totalBuyTokenAmount: 100_000, totalSellTokenAmount: 0, tokenBalance: 100_000 }),
+      makeTrader({ address: "T2", totalBuyTokenAmount: 100_000, totalSellTokenAmount: 10_000, tokenBalance: 90_000 }),
+    ];
+    const growingHolders = makeHolderChart([10_000, 11_000, 12_500, 14_000]);
+
+    // 15% coverage (150k priced / 1,000k total) across 3 whales + 5 available signals
+    const coverage15 = analyzeCostWall({
+      currentPriceUsd: 1.0,
+      holders: [
+        makeHolder({ rank: 1, address: "UnpricedBig", amount: 850_000, percentage: 25, averageBuyPriceUsd: null }),
+        makeHolder({ rank: 2, address: "Priced1", amount: 50_000, percentage: 2.0, averageBuyPriceUsd: 0.92 }),
+        makeHolder({ rank: 3, address: "Priced2", amount: 50_000, percentage: 2.0, averageBuyPriceUsd: 1.05 }),
+        makeHolder({ rank: 4, address: "Priced3", amount: 50_000, percentage: 2.0, averageBuyPriceUsd: 0.98 }),
+      ],
+      topTraders: bullishTraders,
+      holdersChart: growingHolders,
+      netBuyVolume24hUsd: 150_000,
+      volume24hUsd: 600_000,
+      poolLiquidityUsd: 500_000,
+      lockedLiquidityPercentage: 92,
+    });
+
+    expect(coverage15.costBasisCoveragePct).toBeCloseTo(15.0, 4);
+    expect(coverage15.regime.availableSignalCount).toBe(5);
+    expect(coverage15.regime.classification).toBe("Healthy Accumulation");
+    expect(coverage15.regime.confidence).toBe("LOW");
+
+    // 19.9% coverage is still strictly capped at LOW
+    const coverage199 = classifyMarketRegime({
+      topTraders: bullishTraders,
+      holdersChart: growingHolders,
+      netBuyVolume24hUsd: 150_000,
+      volume24hUsd: 600_000,
+      poolLiquidityUsd: 500_000,
+      lockedLiquidityPercentage: 92,
+      profitOverhangSupplyPct: 4,
+      underwaterResistanceSupplyPct: 4,
+      overhangToLiquidityRatio: 0.3,
+      pricedWhaleCount: 5,
+      costBasisCoveragePct: 19.9,
+    });
+    expect(coverage199.classification).toBe("Healthy Accumulation");
+    expect(coverage199.confidence).toBe("LOW");
+  });
+
+  it("caps confidence at MEDIUM for 20% <= coverage < 35% and allows HIGH only at >= 35% with >= 4 signals", () => {
+    const bullishTraders: TokenTraderRecord[] = [
+      makeTrader({ address: "T1", totalBuyTokenAmount: 100_000, totalSellTokenAmount: 0, tokenBalance: 100_000 }),
+      makeTrader({ address: "T2", totalBuyTokenAmount: 100_000, totalSellTokenAmount: 10_000, tokenBalance: 90_000 }),
+    ];
+    const growingHolders = makeHolderChart([10_000, 11_000, 12_500, 14_000]);
+
+    // 20% coverage with 5 strong signals -> capped at MEDIUM (cannot be HIGH)
+    const coverage20 = classifyMarketRegime({
+      topTraders: bullishTraders,
+      holdersChart: growingHolders,
+      netBuyVolume24hUsd: 150_000,
+      volume24hUsd: 600_000,
+      poolLiquidityUsd: 500_000,
+      lockedLiquidityPercentage: 92,
+      profitOverhangSupplyPct: 4,
+      underwaterResistanceSupplyPct: 4,
+      overhangToLiquidityRatio: 0.3,
+      pricedWhaleCount: 5,
+      costBasisCoveragePct: 20,
+    });
+    expect(coverage20.classification).toBe("Healthy Accumulation");
+    expect(coverage20.confidence).toBe("MEDIUM");
+
+    // 34.9% coverage with 5 strong signals -> still capped at MEDIUM
+    const coverage349 = classifyMarketRegime({
+      topTraders: bullishTraders,
+      holdersChart: growingHolders,
+      netBuyVolume24hUsd: 150_000,
+      volume24hUsd: 600_000,
+      poolLiquidityUsd: 500_000,
+      lockedLiquidityPercentage: 92,
+      profitOverhangSupplyPct: 4,
+      underwaterResistanceSupplyPct: 4,
+      overhangToLiquidityRatio: 0.3,
+      pricedWhaleCount: 5,
+      costBasisCoveragePct: 34.9,
+    });
+    expect(coverage349.classification).toBe("Healthy Accumulation");
+    expect(coverage349.confidence).toBe("MEDIUM");
+
+    // 35% coverage with only 3 signals -> MEDIUM (requires >= 4 signals for HIGH)
+    const coverage35ThreeSignals = classifyMarketRegime({
+      topTraders: bullishTraders,
+      netBuyVolume24hUsd: 150_000,
+      volume24hUsd: 600_000,
+      profitOverhangSupplyPct: 4,
+      underwaterResistanceSupplyPct: 4,
+      overhangToLiquidityRatio: null,
+      pricedWhaleCount: 5,
+      costBasisCoveragePct: 35,
+    });
+    expect(coverage35ThreeSignals.availableSignalCount).toBe(3);
+    expect(coverage35ThreeSignals.classification).toBe("Healthy Accumulation");
+    expect(coverage35ThreeSignals.confidence).toBe("MEDIUM");
+
+    // 35% coverage with 4+ signals and wide margin -> HIGH
+    const coverage35FourSignals = classifyMarketRegime({
+      topTraders: bullishTraders,
+      holdersChart: growingHolders,
+      netBuyVolume24hUsd: 150_000,
+      volume24hUsd: 600_000,
+      poolLiquidityUsd: 500_000,
+      lockedLiquidityPercentage: 92,
+      profitOverhangSupplyPct: 4,
+      underwaterResistanceSupplyPct: 4,
+      overhangToLiquidityRatio: 0.3,
+      pricedWhaleCount: 5,
+      costBasisCoveragePct: 35,
+    });
+    expect(coverage35FourSignals.availableSignalCount).toBe(5);
+    expect(coverage35FourSignals.classification).toBe("Healthy Accumulation");
+    expect(coverage35FourSignals.confidence).toBe("HIGH");
+  });
+
+  it("returns Insufficient Data at 9.99% coverage boundary even with 10 priced whales", () => {
+    const res = classifyMarketRegime({
+      topTraders: [
+        makeTrader({ address: "T1", totalBuyTokenAmount: 100_000, totalSellTokenAmount: 0, tokenBalance: 100_000 }),
+      ],
+      holdersChart: makeHolderChart([1_000, 1_200, 1_500]),
+      netBuyVolume24hUsd: 50_000,
+      volume24hUsd: 250_000,
+      poolLiquidityUsd: 200_000,
+      lockedLiquidityPercentage: 90,
+      profitOverhangSupplyPct: 4,
+      underwaterResistanceSupplyPct: 4,
+      overhangToLiquidityRatio: 0.2,
+      pricedWhaleCount: 10,
+      costBasisCoveragePct: 9.99,
+    });
+    expect(res.classification).toBe("Insufficient Data");
+    expect(res.confidence).toBe("INSUFFICIENT_DATA");
   });
 });
 
@@ -920,6 +1064,59 @@ describe("assessPoolIntegrity & rankSearchTokenRows — spoof/illiquid guard and
     expect(ranked[0].name).toBe("Popcat");
     expect(ranked[1].name).toBe("Popcat Copycat");
     expect(ranked[2].name).toBe("Fake POPCAT Spoof");
+  });
+
+  it("flags one-sided spoofed reserves when quote-side depth is tiny vs reported reserve", () => {
+    const oneSidedSpoof = assessPoolIntegrity({
+      liquidityUsd: 450_000,
+      volume24hUsd: 3_500,
+      quoteTokenLiquidityUsd: 120,
+    });
+    expect(oneSidedSpoof.isIlliquidOrSuspectedSpoof).toBe(true);
+    expect(oneSidedSpoof.isSuspectedSpoof).toBe(true);
+    expect(oneSidedSpoof.quoteReserveUsd).toBe(120);
+    expect(oneSidedSpoof.warningDetail).toMatch(/quote-side reserve/i);
+  });
+});
+
+describe("isExcludedLeaderboardMajorToken — true Solana long-tail filter", () => {
+  it("excludes WETH, WBTC, WSOL, USDC, USDT, stSOL, jitoSOL, and mSOL by mint or symbol while keeping long-tail tokens", () => {
+    // Canonical Solana mint addresses for wrapped majors, stablecoins & LSTs
+    const excludedMints = [
+      "So11111111111111111111111111111111111111112", // WSOL
+      "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // USDC
+      "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // USDT
+      "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", // WETH
+      "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh", // WBTC
+      "7dHbWXmci3dT8UFYWYZweBLXgycu7Y3iL6trKn1Y7ARj", // stSOL
+      "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn", // jitoSOL
+      "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So", // mSOL
+    ];
+
+    for (const mint of excludedMints) {
+      expect(EXCLUDED_LEADERBOARD_MAJOR_MINTS.has(mint)).toBe(true);
+      expect(isExcludedLeaderboardMajorToken({ address: mint })).toBe(true);
+    }
+
+    // Symbol-based & pool-name fallback exclusions (case-insensitive)
+    for (const sym of ["WETH", "wbtc", "WSOL", "USDC", "USDT", "stSOL", "jitoSOL", "mSOL"]) {
+      expect(isExcludedLeaderboardMajorToken({ symbol: sym })).toBe(true);
+      expect(
+        isExcludedLeaderboardMajorToken({ poolName: `${sym} / USDC 0.05%` })
+      ).toBe(true);
+    }
+
+    // Genuine Solana long-tail tokens MUST be kept
+    const longTailTokens = [
+      { address: "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr", symbol: "POPCAT", poolName: "POPCAT / SOL" },
+      { address: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", symbol: "BONK", poolName: "BONK / SOL" },
+      { address: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", symbol: "WIF", poolName: "WIF / USDC" },
+      { address: "9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump", symbol: "FARTCOIN", poolName: "FARTCOIN / SOL" },
+    ];
+
+    for (const token of longTailTokens) {
+      expect(isExcludedLeaderboardMajorToken(token)).toBe(false);
+    }
   });
 });
 

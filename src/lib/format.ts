@@ -196,6 +196,21 @@ export function formatTokenAmount(amount: number | null | undefined): string {
 }
 
 /**
+ * Extracts the quote asset symbol from a DEX pool name such as "POPCAT / SOL 0.3%" -> "SOL".
+ */
+export function parseQuoteSymbolFromPoolName(
+  poolName: string | null | undefined
+): string | null {
+  if (!poolName) return null;
+  const slashIdx = poolName.indexOf("/");
+  if (slashIdx === -1) return null;
+  const rhs = poolName.slice(slashIdx + 1).trim();
+  if (!rhs) return null;
+  const token = rhs.split(/\s+/)[0]?.replace(/[^a-zA-Z0-9._-]/g, "") ?? "";
+  return token.length > 0 ? token.toUpperCase() : null;
+}
+
+/**
  * Truncates a Solana base58 address cleanly (default "Ab12…Xy89").
  */
 export function shortenAddress(

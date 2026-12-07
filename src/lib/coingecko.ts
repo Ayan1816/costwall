@@ -561,6 +561,18 @@ const poolDetailResponseSchema = z.object({
         quote_token_balance: numericNullableSchema.optional(),
         base_token_liquidity_usd: numericNullableSchema.optional(),
         quote_token_liquidity_usd: numericNullableSchema.optional(),
+        composition: z
+          .object({
+            base_token_balance: numericNullableSchema.optional(),
+            quote_token_balance: numericNullableSchema.optional(),
+            base_token_liquidity_usd: numericNullableSchema.optional(),
+            quote_token_liquidity_usd: numericNullableSchema.optional(),
+            base_token_reserve_in_usd: numericNullableSchema.optional(),
+            quote_token_reserve_in_usd: numericNullableSchema.optional(),
+          })
+          .passthrough()
+          .nullable()
+          .optional(),
         reserve_in_usd: numericNullableSchema.optional(),
         total_reserve_in_usd: numericNullableSchema.optional(),
         fdv_usd: numericNullableSchema.optional(),
@@ -1295,6 +1307,33 @@ export async function getPoolDetail(
   const a = raw.data.attributes;
   const rel = raw.data.relationships;
 
+  const baseTokenBalance =
+    a.base_token_balance ?? a.composition?.base_token_balance ?? null;
+  const quoteTokenBalance =
+    a.quote_token_balance ?? a.composition?.quote_token_balance ?? null;
+  const baseTokenPriceUsd = a.base_token_price_usd ?? null;
+  const quoteTokenPriceUsd = a.quote_token_price_usd ?? null;
+
+  const derivedBaseLiquidityUsd =
+    baseTokenBalance !== null && baseTokenPriceUsd !== null
+      ? baseTokenBalance * baseTokenPriceUsd
+      : null;
+  const derivedQuoteLiquidityUsd =
+    quoteTokenBalance !== null && quoteTokenPriceUsd !== null
+      ? quoteTokenBalance * quoteTokenPriceUsd
+      : null;
+
+  const baseTokenLiquidityUsd =
+    a.base_token_liquidity_usd ??
+    a.composition?.base_token_liquidity_usd ??
+    a.composition?.base_token_reserve_in_usd ??
+    derivedBaseLiquidityUsd;
+  const quoteTokenLiquidityUsd =
+    a.quote_token_liquidity_usd ??
+    a.composition?.quote_token_liquidity_usd ??
+    a.composition?.quote_token_reserve_in_usd ??
+    derivedQuoteLiquidityUsd;
+
   return {
     id: raw.data.id,
     address: a.address ?? stripNetworkPrefix(raw.data.id) ?? addr,
@@ -1303,12 +1342,12 @@ export async function getPoolDetail(
     baseTokenAddress: stripNetworkPrefix(rel?.base_token?.data?.id),
     quoteTokenAddress: stripNetworkPrefix(rel?.quote_token?.data?.id),
     poolCreatedAt: a.pool_created_at ?? null,
-    baseTokenPriceUsd: a.base_token_price_usd ?? null,
-    quoteTokenPriceUsd: a.quote_token_price_usd ?? null,
-    baseTokenBalance: a.base_token_balance ?? null,
-    quoteTokenBalance: a.quote_token_balance ?? null,
-    baseTokenLiquidityUsd: a.base_token_liquidity_usd ?? null,
-    quoteTokenLiquidityUsd: a.quote_token_liquidity_usd ?? null,
+    baseTokenPriceUsd,
+    quoteTokenPriceUsd,
+    baseTokenBalance,
+    quoteTokenBalance,
+    baseTokenLiquidityUsd,
+    quoteTokenLiquidityUsd,
     reserveInUsd: a.reserve_in_usd ?? a.total_reserve_in_usd ?? null,
     fdvUsd: a.fdv_usd ?? null,
     marketCapUsd: a.market_cap_usd ?? null,

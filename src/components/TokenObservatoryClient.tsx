@@ -39,6 +39,7 @@ import {
   formatSignedUsd,
   formatTimestampUtc,
   formatUsdPrice,
+  parseQuoteSymbolFromPoolName,
   shortenAddress,
 } from "@/lib/format";
 import { CostBasisWallChart } from "@/components/CostBasisWallChart";
@@ -280,7 +281,6 @@ export function TokenObservatoryClient({
       try {
         const res = await fetch(`/api/token/${encodeURIComponent(address)}`, {
           signal: controller.signal,
-          cache: "no-store",
         });
         const payload: unknown = await res.json().catch(() => null);
         if (!active) return;
@@ -613,6 +613,11 @@ export function TokenObservatoryClient({
     : token.priceUsd;
   const poolLiquidityUsd =
     topPool?.reserveInUsd ?? token.totalReserveInUsd ?? null;
+  const isSpoofOrIlliquid = Boolean(poolIntegrity?.isIlliquidOrSuspectedSpoof);
+  const isSuspectedSpoof = Boolean(poolIntegrity?.isSuspectedSpoof);
+  const quoteReserveUsd =
+    topPool?.quoteTokenLiquidityUsd ?? poolIntegrity?.quoteReserveUsd ?? null;
+  const quoteSymbol = parseQuoteSymbolFromPoolName(topPool?.name) ?? "Quote";
   const priceChange24h = token.priceChange24hPct;
   const regimeTheme = REGIME_THEME[regime.classification];
   const showLogo = Boolean(token.imageUrl && failedLogoUrl !== token.imageUrl);
@@ -869,15 +874,47 @@ export function TokenObservatoryClient({
 
         {/* Hairline 4-Metric Telemetry Bar */}
         <div className="mt-6 grid grid-cols-2 gap-4 border-t border-[#1D232C] pt-5 lg:grid-cols-4">
-          <div className="rounded-lg border border-[#1D232C] bg-[#0B0E13] px-4 py-3">
-            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#8B95A5]">
-              Market Cap / FDV
+          <div
+            className={`rounded-lg border px-4 py-3 ${
+              isSpoofOrIlliquid
+                ? isSuspectedSpoof
+                  ? "border-[#EF4444]/40 bg-[#EF4444]/[0.05]"
+                  : "border-[#F59E0B]/40 bg-[#F59E0B]/[0.05]"
+                : "border-[#1D232C] bg-[#0B0E13]"
+            }`}
+          >
+            <p
+              className={`font-mono text-[11px] uppercase tracking-[0.14em] ${
+                isSpoofOrIlliquid
+                  ? isSuspectedSpoof
+                    ? "text-[#F87171]"
+                    : "text-[#FBBF24]"
+                  : "text-[#8B95A5]"
+              }`}
+            >
+              {isSpoofOrIlliquid
+                ? token.marketCapUsd !== null
+                  ? "Market Cap / UNVERIFIED FDV"
+                  : "UNVERIFIED FDV"
+                : "Market Cap / FDV"}
             </p>
             <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#F4F1EA]">
               {formatCompactUsd(token.marketCapUsd ?? token.fdvUsd)}
             </p>
-            <p className="mt-0.5 font-mono text-xs tabular-nums text-[#8B95A5]">
-              {token.marketCapUsd !== null && token.fdvUsd !== null
+            <p
+              className={`mt-0.5 font-mono text-xs tabular-nums ${
+                isSpoofOrIlliquid
+                  ? isSuspectedSpoof
+                    ? "text-[#F87171]"
+                    : "text-[#FBBF24]"
+                  : "text-[#8B95A5]"
+              }`}
+            >
+              {isSpoofOrIlliquid
+                ? token.fdvUsd !== null
+                  ? `UNVERIFIED FDV ${formatCompactUsd(token.fdvUsd)} · Low-volume price`
+                  : "UNVERIFIED FDV · Low-volume / distorted pool"
+                : token.marketCapUsd !== null && token.fdvUsd !== null
                 ? `FDV ${formatCompactUsd(token.fdvUsd)}`
                 : token.marketCapUsd !== null
                 ? "Circulating Market Cap"
@@ -887,21 +924,49 @@ export function TokenObservatoryClient({
             </p>
           </div>
 
-          <div className="rounded-lg border border-[#1D232C] bg-[#0B0E13] px-4 py-3">
-            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#8B95A5]">
-              Pool Liquidity
+          <div
+            className={`rounded-lg border px-4 py-3 ${
+              isSpoofOrIlliquid
+                ? isSuspectedSpoof
+                  ? "border-[#EF4444]/50 bg-[#EF4444]/[0.06]"
+                  : "border-[#F59E0B]/50 bg-[#F59E0B]/[0.06]"
+                : "border-[#1D232C] bg-[#0B0E13]"
+            }`}
+          >
+            <p
+              className={`font-mono text-[11px] uppercase tracking-[0.14em] ${
+                isSpoofOrIlliquid
+                  ? isSuspectedSpoof
+                    ? "font-semibold text-[#F87171]"
+                    : "font-semibold text-[#FBBF24]"
+                  : "text-[#8B95A5]"
+              }`}
+            >
+              {isSpoofOrIlliquid ? "REPORTED RESERVE (INFLATED)" : "Pool Liquidity"}
             </p>
             <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#F4F1EA]">
               {formatCompactUsd(poolLiquidityUsd)}
             </p>
-            <p className="mt-0.5 font-mono text-xs tabular-nums text-[#8B95A5]">
-              {topPool?.lockedLiquidityPercentage !== null &&
-              topPool?.lockedLiquidityPercentage !== undefined
-                ? `Locked ${formatPct(topPool.lockedLiquidityPercentage, 1)}`
-                : token.totalReserveInUsd !== null
-                ? `Total Pools ${formatCompactUsd(token.totalReserveInUsd)}`
-                : "Lock % unreported"}
-            </p>
+            {isSpoofOrIlliquid ? (
+              <p
+                className={`mt-0.5 font-mono text-xs tabular-nums ${
+                  isSuspectedSpoof ? "text-[#F87171]" : "text-[#FBBF24]"
+                }`}
+              >
+                {quoteReserveUsd !== null
+                  ? `Actual ${quoteSymbol} depth: ${formatCompactUsd(quoteReserveUsd)} · Reserve unverified`
+                  : `${poolIntegrity?.warningLabel ?? "Illiquid / spoof risk"} · Unverified depth`}
+              </p>
+            ) : (
+              <p className="mt-0.5 font-mono text-xs tabular-nums text-[#8B95A5]">
+                {topPool?.lockedLiquidityPercentage !== null &&
+                topPool?.lockedLiquidityPercentage !== undefined
+                  ? `Locked ${formatPct(topPool.lockedLiquidityPercentage, 1)}`
+                  : token.totalReserveInUsd !== null
+                  ? `Total Pools ${formatCompactUsd(token.totalReserveInUsd)}`
+                  : "Lock % unreported"}
+              </p>
+            )}
           </div>
 
           <div className="rounded-lg border border-[#1D232C] bg-[#0B0E13] px-4 py-3">
@@ -931,7 +996,9 @@ export function TokenObservatoryClient({
 
           <div className="rounded-lg border border-[#1D232C] bg-[#0B0E13] px-4 py-3">
             <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#8B95A5]">
-              Overhang / Liquidity
+              {isSpoofOrIlliquid
+                ? "Overhang / Reported Res."
+                : "Overhang / Liquidity"}
             </p>
             <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#F4F1EA]">
               {costWall.overhangToLiquidityRatio !== null
@@ -1248,6 +1315,7 @@ export function TokenObservatoryClient({
           holdersChart={holdersChart}
           topTraders={topTraders}
           topPool={topPool}
+          poolIntegrity={poolIntegrity}
           onInspectWallet={handleInspectWallet}
         />
       </section>

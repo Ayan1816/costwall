@@ -37,6 +37,7 @@ import {
   formatSignedUsd,
   formatTokenAmount,
   formatUsdPrice,
+  parseQuoteSymbolFromPoolName,
   shortenAddress,
 } from "@/lib/format";
 
@@ -45,6 +46,7 @@ export interface SmartMoneyPanelProps {
   holdersChart: TokenObservatoryResponse["holdersChart"];
   topTraders: TokenObservatoryResponse["topTraders"];
   topPool: TokenObservatoryResponse["topPool"];
+  poolIntegrity?: TokenObservatoryResponse["poolIntegrity"];
   onInspectWallet?: (address: string) => void;
 }
 
@@ -355,6 +357,7 @@ export function SmartMoneyPanel({
   holdersChart,
   topTraders,
   topPool,
+  poolIntegrity,
   onInspectWallet,
 }: SmartMoneyPanelProps) {
   const rawGradientId = useId();
@@ -733,7 +736,15 @@ export function SmartMoneyPanel({
                         vertical={false}
                       />
                       <XAxis
-                        dataKey="axisLabel"
+                        dataKey="timestampMs"
+                        type="number"
+                        scale="time"
+                        domain={["dataMin", "dataMax"]}
+                        tickFormatter={(val: number | string) =>
+                          formatUtcAxisDate(
+                            typeof val === "number" ? val : Number(val)
+                          )
+                        }
                         stroke="#8B95A5"
                         tick={{
                           fill: "#8B95A5",
@@ -742,7 +753,7 @@ export function SmartMoneyPanel({
                         }}
                         tickLine={false}
                         axisLine={{ stroke: "#1D232C" }}
-                        minTickGap={34}
+                        minTickGap={38}
                       />
                       <YAxis
                         domain={yDomain}
@@ -1062,19 +1073,45 @@ export function SmartMoneyPanel({
               {/* Pool Liquidity & Locked Liquidity Footer */}
               <div className="mt-5 grid grid-cols-2 gap-3 border-t border-[#1D232C] pt-4">
                 <div>
-                  <div className="font-sans text-[10px] uppercase tracking-[0.1em] text-[#8B95A5]">
-                    Pool Liquidity
+                  <div
+                    className={`font-sans text-[10px] uppercase tracking-[0.1em] ${
+                      poolIntegrity?.isIlliquidOrSuspectedSpoof
+                        ? poolIntegrity.isSuspectedSpoof
+                          ? "font-semibold text-[#F87171]"
+                          : "font-semibold text-[#FBBF24]"
+                        : "text-[#8B95A5]"
+                    }`}
+                  >
+                    {poolIntegrity?.isIlliquidOrSuspectedSpoof
+                      ? "Reported Reserve (Inflated)"
+                      : "Pool Liquidity"}
                   </div>
                   <div className="mt-0.5 font-mono text-base font-medium tabular-nums text-[#F4F1EA]">
                     {formatCompactUsd(topPool.reserveInUsd)}
                   </div>
-                  {topPool.baseTokenLiquidityUsd !== null &&
+                  {poolIntegrity?.isIlliquidOrSuspectedSpoof ? (
+                    <div
+                      className={`mt-0.5 font-mono text-[11px] tabular-nums ${
+                        poolIntegrity.isSuspectedSpoof
+                          ? "text-[#F87171]"
+                          : "text-[#FBBF24]"
+                      }`}
+                    >
+                      {topPool.quoteTokenLiquidityUsd !== null
+                        ? `Actual ${
+                            parseQuoteSymbolFromPoolName(topPool.name) ?? "Quote"
+                          } depth: ${formatCompactUsd(topPool.quoteTokenLiquidityUsd)}`
+                        : "Inflated / unverified pool reserve"}
+                    </div>
+                  ) : (
+                    topPool.baseTokenLiquidityUsd !== null &&
                     topPool.quoteTokenLiquidityUsd !== null && (
                       <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[#8B95A5]">
                         {formatCompactUsd(topPool.baseTokenLiquidityUsd)} /{" "}
                         {formatCompactUsd(topPool.quoteTokenLiquidityUsd)}
                       </div>
-                    )}
+                    )
+                  )}
                 </div>
 
                 <div>

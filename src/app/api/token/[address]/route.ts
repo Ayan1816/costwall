@@ -28,6 +28,7 @@ import {
 import {
   COINGECKO_ATTRIBUTION,
   coinGeckoErrorToResponse,
+  PUBLIC_EDGE_CACHE_HEADERS,
 } from "@/lib/api-utils";
 
 const tokenAddressSchema = z
@@ -241,6 +242,7 @@ export async function GET(
       netBuyVolume24hUsd: topPool?.netBuyVolumeUsd.h24 ?? null,
       volume24hUsd,
       poolLiquidityUsd,
+      quoteTokenLiquidityUsd: topPool?.quoteTokenLiquidityUsd ?? null,
       lockedLiquidityPercentage: topPool?.lockedLiquidityPercentage ?? null,
     });
 
@@ -396,7 +398,9 @@ export async function GET(
         endpointsCalled,
         partialWarnings,
       },
-    });
+    },
+    { headers: PUBLIC_EDGE_CACHE_HEADERS }
+    );
   } catch (err) {
     return coinGeckoErrorToResponse(err);
   }

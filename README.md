@@ -2,7 +2,7 @@
 
 **Solana Whale Cost-Basis Observatory** — *Built for the CoinGecko × Superteam "Long Tail" Solana Hackathon (Track 1: Analytics, Data & Media)*
 
-> **[Data powered by CoinGecko](https://www.coingecko.com)** · Live Solana Onchain Telemetry & Solana RPC Verification · Zero Mock Data
+> **Live App**: **[https://costwall.vercel.app](https://costwall.vercel.app)** · **[Data powered by CoinGecko](https://www.coingecko.com)** · Live Solana Onchain Telemetry & Solana RPC Verification · Zero Mock Data
 
 ---
 
@@ -34,12 +34,18 @@ CostWall combines **CoinGecko Pro / Analyst Onchain Solana endpoints** with **on
 - Plots an amber **`YOUR ENTRY`** marker directly onto the Cost-Basis Wall chart and computes a **supply-weighted percentile ranking** (excluding the inspected wallet from its own peer-whale cohort), rank among priced whales, whale supply/USD sitting cheaper vs. higher than your entry, positioning tier (`Early Whale Positioning`, `Mid-Pack Entry`, `Late Entry — Heavy Supply Below`, `Top-Tick Entry — 100% Whale Supply Below`), and a plain-English editorial verdict.
 
 ### 3. Smart-Money Exit vs. Holder Trajectory (`src/components/SmartMoneyPanel.tsx`)
-- **30-Day Holder Trajectory**: Area chart tracking live holder expansion or contraction (`30d` & `7d` delta) to spotlight retail inflows vs. broad exodus.
+- **30-Day Holder Trajectory**: Time-scaled numeric timestamp X-axis area chart (`type="number"`, `domain={['dataMin', 'dataMax']}`) tracking live holder expansion or contraction (`30d` & timestamp-accurate `7d` delta) so sparse gaps scale proportionally by real time.
 - **24h Pool Order Flow & Depth**: Primary DEX pool reserve depth, base/quote liquidity composition, locked liquidity %, 24h buy/sell/net-buy USD breakdown, and transaction counts/unique traders across `5m`–`24h` windows.
 - **Top-50 Smart-Money Traders**: Sortable, filterable table (`Profitable Exit`, `Loss Exit`, `Accumulating`, `Partial`) surfacing realized/unrealized PnL, average buy/sell prices, exit ratios (`sold / bought`), and 1-click overlay inspection.
 
-### 4. Transparent Heuristic Regime Classification (`src/lib/costwall-math.ts`, `src/components/TokenObservatoryClient.tsx`)
-- Classifies each token into **`Healthy Accumulation`**, **`Retail Exit-Liquidity`**, or **`Whale Capitulation`** (or **`Insufficient Data`** when live signals are unavailable) with normalized score shares and explicit `HIGH` / `MEDIUM` / `LOW` confidence.
+### 4. Transparent Heuristic Regime Classification, Coverage Gate & Spoof Guard (`src/lib/costwall-math.ts`, `src/components/TokenObservatoryClient.tsx`)
+- Classifies each token into **`Healthy Accumulation`**, **`Retail Exit-Liquidity`**, or **`Whale Capitulation`** (or **`Insufficient Data`**) with normalized score shares and explicit `HIGH` / `MEDIUM` / `LOW` confidence.
+- **Strict Cost-Basis Coverage Gate**:
+  - If `pricedWhaleCount < 3` **OR** `costBasisCoveragePct < 10%`: ALWAYS returns **`Insufficient Data`**.
+  - Caps confidence at **`LOW`** when `10% <= coverage < 20%`, **`MEDIUM`** when `20% <= coverage < 35%`, and permits **`HIGH`** ONLY when `coverage >= 35%` **AND** `availableSignalCount >= 4`.
+- **Spoof & Illiquid Pool Integrity Guard**:
+  - Automatically flags low-volume (`< $1,000` 24h volume), illiquid (`< $1,000` reserve), inflated-reserve (`> $1M` reserve with `< $5K` volume or `> 1,000×` reserve-to-volume ratio on `< $50K` volume), or quote-imbalanced pools (`< $1,000` actual quote-side depth against `>= $50K` reported reserve).
+  - Relabels inflated liquidity as **`REPORTED RESERVE (INFLATED)`** alongside actual quote-side USD depth (e.g., USDC/SOL side), flags FDV as **`UNVERIFIED FDV`**, suppresses heuristic regime scoring to `Insufficient Data`, demotes spoof pools in volume-first search ranking, and stamps a prominent **`SUSPECTED SPOOF / ILLIQUID`** badge inside `/embed/[address]` and exported 1200×675 PNG cards.
 - Features an **expandable 5-signal scoring breakdown** showing exact values, points awarded per regime, and rationale for every signal:
   1. **Top Traders Exit Behavior** (up to 35 pts)
   2. **30-Day Holder Trajectory** (up to 25 pts)
@@ -48,13 +54,15 @@ CostWall combines **CoinGecko Pro / Analyst Onchain Solana endpoints** with **on
   5. **CostWall Overhang Balance** (up to 20 pts)
 
 ### 5. Long-Tail Overhang Leaderboard & Live Search (`src/components/LeaderboardObservatory.tsx`, `src/components/AppShell.tsx`)
-- Real-time Solana leaderboard powered by CoinGecko's Megafilter (`checks=good_gt_score`), deduplicated to the top 10 unique non-quote Solana tokens and enriched with Top-40 in-profit overhang, underwater wall size, weighted whale cost basis, overhang-to-liquidity ratio, and heuristic regime.
+- Real-time Solana leaderboard powered by CoinGecko's Megafilter (`checks=good_gt_score`), filtering out major wrapped/stablecoin/LST mints (`WETH`, `WBTC`, `WSOL`, `USDC`, `USDT`, `stSOL`, `jitoSOL`, `mSOL`, `PYUSD`, `USDS`, `USD1`, `cbBTC`, `bSOL`) so discovery showcases genuine Solana long-tail tokens enriched with Top-40 in-profit overhang, underwater wall size, weighted whale cost basis, overhang-to-liquidity ratio, and heuristic regime.
 - Sortable by symbol, spot price, liquidity, 24h volume, profit overhang %, underwater resistance %, or regime, with regime filter pills.
-- Instant debounced search across both the global header bar and homepage supporting **token symbol, token name, or direct 32–44 character Solana mint address**.
+- Instant debounced search across both the global header bar and homepage supporting **token symbol, token name, or direct 32–44 character Solana mint address**, ranked by organic 24h DEX volume and CoinGecko indexing while demoting spoof/copycat pools.
+- Served with HTTP `Cache-Control: public, s-maxage=60, stale-while-revalidate=120` edge cache headers on `/api/leaderboard` and `/api/token/[address]`.
 
-### 6. Media & Embed Studio (`src/components/EmbedStudioModal.tsx`, `src/app/embed/[address]/page.tsx`)
-- **Live Embeddable `<iframe>` Widget**: Chromeless, self-contained live chart widget served at `/embed/[address]` (with selectable `420px`, `480px`, or `540px` height presets, live preview, and copyable HTML snippet).
-- **1-Click 1200×675 X / Twitter Data-Story PNG Card**: Renders a publication-grade 16:9 snapshot (`costwall-<symbol>-card.png`) via `html-to-image` featuring the 10-band Cost-Basis Wall SVG, headline overhang/resistance/basis metrics, regime badge, optional active wallet entry marker & verdict, CoinGecko attribution, and heuristic disclaimer.
+### 6. Media & Embed Studio + Dynamic SEO (`src/components/EmbedStudioModal.tsx`, `src/app/embed/[address]/page.tsx`)
+- **Live Embeddable `<iframe>` Widget**: Chromeless, self-contained live chart widget served at `/embed/[address]` (with selectable `420px`, `480px`, or `540px` height presets, live preview, spoof/illiquid badge alerts, and copyable HTML snippet).
+- **1-Click 1200×675 X / Twitter Data-Story PNG Card**: Renders a publication-grade 16:9 snapshot (`costwall-<symbol>-card.png`) via `html-to-image` featuring the 10-band Cost-Basis Wall SVG, headline overhang/resistance/basis metrics, regime badge, optional active wallet entry marker & verdict, spoof/illiquid warning badge when triggered, CoinGecko Brand Kit logo attribution, and heuristic disclaimer.
+- **Token-Specific Social Metadata & Crawlability**: Dynamic `generateMetadata` on `/token/[address]` produces token-specific `<title>`, OpenGraph, and Twitter cards (e.g. `POPCAT Cost-Basis Wall · CostWall`), complemented by `/opengraph-image`, `/robots.txt`, and `/sitemap.xml`.
 
 ---
 
@@ -127,7 +135,7 @@ NEXT_PUBLIC_SOLANA_RPC_URL=https://api.mainnet-beta.solana.com
 # Start local development server (http://localhost:3000)
 npm run dev
 
-# Run Vitest unit test suite (25 tests: 19 costwall-math + 6 solana-rpc)
+# Run Vitest unit test suite (35 tests: 28 costwall-math + 7 solana-rpc)
 npm test
 
 # TypeScript strict type checking
@@ -150,47 +158,54 @@ npm run start
 | `/` | App Page | Long-Tail Overhang Leaderboard, regime filters, sortable table & live search |
 | `/token/[address]` | App Page | Full Token Observatory: Cost-Basis Wall chart, Wallet Overlay, Smart-Money panel, Whale/Excluded Ledger, Media & Embed Studio |
 | `/embed/[address]` | App Page | Chromeless live `<iframe>` widget for external articles, dashboards, and media embeds |
-| `GET /api/leaderboard` | Route Handler | Live top-10 Solana megafilter tokens enriched with Top-40 overhang, underwater wall & regime (60s server cache) |
-| `GET /api/leaderboard?q=<query>` | Route Handler | Live Solana pool search by symbol/name or direct Solana mint address lookup |
-| `GET /api/token/[address]` | Route Handler | Aggregated token observatory payload (6 CoinGecko Analyst+ endpoints + Solana RPC classification + CostWall math + 5-signal regime) |
+| `GET /api/leaderboard` | Route Handler | Live top-10 Solana long-tail megafilter tokens (excluding wrapped majors/stables/LSTs) enriched with Top-40 overhang, underwater wall & regime (`s-maxage=60, stale-while-revalidate=120`) |
+| `GET /api/leaderboard?q=<query>` | Route Handler | Live Solana pool search by symbol/name or direct Solana mint address lookup, ranked by organic 24h volume (`s-maxage=60, stale-while-revalidate=120`) |
+| `GET /api/token/[address]` | Route Handler | Aggregated token observatory payload (6 CoinGecko Analyst+ endpoints + Solana RPC classification + CostWall math + spoof guard + 5-signal regime; `s-maxage=60, stale-while-revalidate=120`) |
 | `GET /api/wallet/[address]/overlay?token=<mint>` | Route Handler | Live wallet PnL + Solana RPC SPL balance + supply-weighted whale percentile comparison & `YOUR ENTRY` chart coordinate |
+| `/robots.txt` & `/sitemap.xml` | Metadata Routes | Dynamic Next.js crawl directives and cached XML sitemap for `https://costwall.vercel.app` |
 
 ---
 
 ## Project Architecture
 
 ```text
+public/
+└── coingecko-logo.svg                          # CoinGecko Brand Kit dark-background lockup logo
 src/
 ├── app/
-│   ├── layout.tsx                              # Newsreader / Inter / JetBrains Mono fonts + WalletProvider + AppShell
+│   ├── layout.tsx                              # Newsreader / Inter / JetBrains Mono fonts + metadataBase + WalletProvider + AppShell
 │   ├── page.tsx                                # Home route → LeaderboardObservatory
-│   ├── token/[address]/page.tsx                # Token Observatory route → TokenObservatoryClient
+│   ├── opengraph-image.tsx                     # Dynamic 1200×630 OpenGraph social preview image
+│   ├── robots.ts                               # /robots.txt crawler directives
+│   ├── sitemap.ts                              # /sitemap.xml cached XML sitemap
+│   ├── token/[address]/page.tsx                # Token Observatory route + dynamic token-specific generateMetadata
 │   ├── embed/[address]/page.tsx                # Chromeless embed route → EmbedWallClient
 │   └── api/
-│       ├── leaderboard/route.ts                # GET /api/leaderboard & ?q= search
-│       ├── token/[address]/route.ts            # GET /api/token/[address]
+│       ├── leaderboard/route.ts                # GET /api/leaderboard (long-tail filtered) & ?q= search + edge Cache-Control
+│       ├── token/[address]/route.ts            # GET /api/token/[address] + edge Cache-Control
 │       └── wallet/[address]/overlay/route.ts   # GET /api/wallet/[address]/overlay?token=[mint]
 ├── components/
 │   ├── AppShell.tsx                            # Editorial navbar, global debounced search, footer (hidden on /embed)
+│   ├── CoinGeckoAttribution.tsx                # Compliant CoinGecko Brand Kit logo + "Data powered by" attribution links
 │   ├── WalletProvider.tsx                      # Solana Wallet Adapter (Phantom & Solflare) + hydration-safe Connect button
-│   ├── LeaderboardObservatory.tsx              # Sortable live leaderboard, regime filters, search results
-│   ├── TokenObservatoryClient.tsx              # Full token observatory orchestrator + 5-signal regime breakdown
+│   ├── LeaderboardObservatory.tsx              # Sortable live leaderboard, regime filters, search results & spoof badges
+│   ├── TokenObservatoryClient.tsx              # Full token observatory orchestrator, spoof/FDV guards & 5-signal regime breakdown
 │   ├── CostBasisWallChart.tsx                  # Interactive 10-band Cost-Basis Wall chart + Spot/Whale/User markers
 │   ├── WalletOverlayPanel.tsx                  # Wallet connect, address paste, 1-click live whale/trader testing & verdict
-│   ├── SmartMoneyPanel.tsx                     # 30d holder chart, 24h pool flow breakdown & Top-50 traders table
+│   ├── SmartMoneyPanel.tsx                     # Time-scaled 30d holder chart, 24h pool flow breakdown & Top-50 traders table
 │   ├── HolderLedger.tsx                        # Filterable Top-40 Whale Ledger + transparent Excluded Accounts audit tab
 │   ├── EmbedStudioModal.tsx                    # 1200×675 PNG Data-Story card exporter (html-to-image) & <iframe> studio
-│   └── EmbedWallClient.tsx                     # Live standalone embed widget client
+│   └── EmbedWallClient.tsx                     # Live standalone embed widget client with spoof/illiquid alerts
 └── lib/
     ├── coingecko.ts                            # Server-only CoinGecko Pro/Analyst API client (Zod + TTL cache + retry)
     ├── coingecko-types.ts                      # Shared normalized CoinGecko TypeScript types
-    ├── costwall-math.ts                        # Pure holder filter, 10-band bucketing, whale percentiles & 5-signal regime
-    ├── costwall-math.test.ts                   # 19 Vitest unit tests covering math, filtering, overlays & regimes
+    ├── costwall-math.ts                        # Pure holder filter, 10-band bucketing, spoof guard, 10%/20%/35% coverage gate & regime
+    ├── costwall-math.test.ts                   # 28 Vitest unit tests covering math, spoof guard, coverage gates & major filter
     ├── solana-rpc.ts                           # Ed25519 curve PDA check, batched RPC classification, SPL balance & Solscan URLs
-    ├── solana-rpc.test.ts                      # 6 Vitest unit tests covering curve checks, RPC batching & timeout fallback
-    ├── api-utils.ts                            # Server-only error mapping, concurrency limiter & attribution constant
+    ├── solana-rpc.test.ts                      # 7 Vitest unit tests covering curve checks, RPC batching & timeout fallback
+    ├── api-utils.ts                            # Server-only error mapping, concurrency limiter, edge cache headers & attribution
     ├── api-types.ts                            # Client-safe API response contract types
-    └── format.ts                               # Editorial price, compact USD, percentage & address formatters
+    └── format.ts                               # Editorial price, compact USD, percentage, quote symbol & address formatters
 ```
 
 ---

@@ -32,6 +32,7 @@ import {
   formatSignedPct,
   formatTimestampUtc,
   formatUsdPrice,
+  parseQuoteSymbolFromPoolName,
   shortenAddress,
 } from "@/lib/format";
 import { CoinGeckoAttribution } from "@/components/CoinGeckoAttribution";
@@ -119,7 +120,7 @@ function getClientOrigin(): string {
 }
 
 function getServerOrigin(): string {
-  return "https://costwall.app";
+  return "https://costwall.vercel.app";
 }
 
 function computeEntryPlotFraction(
@@ -592,8 +593,18 @@ export function EmbedStudioModal({
   if (!open) return null;
 
   const regimeStyle = REGIME_STYLES[data.regime.classification];
+  const isSpoofOrIlliquid = Boolean(
+    data.poolIntegrity?.isIlliquidOrSuspectedSpoof
+  );
+  const isSuspectedSpoof = Boolean(data.poolIntegrity?.isSuspectedSpoof);
   const poolLiquidityUsd =
     data.topPool?.reserveInUsd ?? data.token.totalReserveInUsd ?? null;
+  const quoteReserveUsd =
+    data.topPool?.quoteTokenLiquidityUsd ??
+    data.poolIntegrity?.quoteReserveUsd ??
+    null;
+  const quoteSymbol =
+    parseQuoteSymbolFromPoolName(data.topPool?.name) ?? "Quote";
   const priceChange = data.token.priceChange24hPct;
   const spotPriceUsd = data.costWall.hasValidPrice
     ? data.costWall.currentPriceUsd
@@ -715,7 +726,13 @@ export function EmbedStudioModal({
                         height: `${CARD_HEIGHT}px`,
                         backgroundColor: "#090B0E",
                         color: "#F4F1EA",
-                        borderTop: `4px solid ${regimeStyle.accent}`,
+                        borderTop: `4px solid ${
+                          isSpoofOrIlliquid
+                            ? isSuspectedSpoof
+                              ? "#EF4444"
+                              : "#F59E0B"
+                            : regimeStyle.accent
+                        }`,
                         padding: "26px 34px 20px 34px",
                         boxSizing: "border-box",
                       }}
@@ -758,8 +775,8 @@ export function EmbedStudioModal({
                             {monogram}
                           </div>
                           <div>
-                            <div className="flex items-baseline gap-3">
-                              <span className="max-w-[440px] truncate font-serif text-[36px] font-semibold leading-none tracking-tight text-[#F4F1EA]">
+                            <div className="flex items-center gap-3">
+                              <span className="max-w-[360px] truncate font-serif text-[36px] font-semibold leading-none tracking-tight text-[#F4F1EA]">
                                 {data.token.name}
                               </span>
                               <span
@@ -771,6 +788,39 @@ export function EmbedStudioModal({
                               >
                                 {data.token.symbol}
                               </span>
+                              {isSpoofOrIlliquid && (
+                                <span
+                                  className="inline-flex items-center gap-1.5 rounded border px-2.5 py-1 font-mono text-[11px] font-bold uppercase tracking-[0.12em]"
+                                  style={{
+                                    backgroundColor: isSuspectedSpoof
+                                      ? "rgba(239, 68, 68, 0.16)"
+                                      : "rgba(245, 158, 11, 0.16)",
+                                    borderColor: isSuspectedSpoof
+                                      ? "rgba(239, 68, 68, 0.65)"
+                                      : "rgba(245, 158, 11, 0.65)",
+                                    color: isSuspectedSpoof
+                                      ? "#FCA5A5"
+                                      : "#FDE68A",
+                                  }}
+                                >
+                                  <svg
+                                    width="12"
+                                    height="12"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2.4"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    aria-hidden="true"
+                                  >
+                                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                                    <line x1="12" y1="9" x2="12" y2="13" />
+                                    <line x1="12" y1="17" x2="12.01" y2="17" />
+                                  </svg>
+                                  SUSPECTED SPOOF / ILLIQUID
+                                </span>
+                              )}
                             </div>
                             <div className="mt-2 flex items-center gap-3">
                               <span className="font-mono text-[26px] font-semibold leading-none tabular-nums text-[#F4F1EA]">
@@ -791,10 +841,26 @@ export function EmbedStudioModal({
                                   {formatSignedPct(priceChange, 2)} (24h)
                                 </span>
                               )}
-                              {data.token.marketCapUsd !== null && (
-                                <span className="font-mono text-[12px] tabular-nums text-[#8B95A5]">
-                                  MCap {formatCompactUsd(data.token.marketCapUsd)}
+                              {isSpoofOrIlliquid ? (
+                                <span
+                                  className="font-mono text-[12px] font-semibold tabular-nums"
+                                  style={{
+                                    color: isSuspectedSpoof
+                                      ? "#F87171"
+                                      : "#FBBF24",
+                                  }}
+                                >
+                                  UNVERIFIED FDV{" "}
+                                  {formatCompactUsd(
+                                    data.token.fdvUsd ?? data.token.marketCapUsd
+                                  )}
                                 </span>
+                              ) : (
+                                data.token.marketCapUsd !== null && (
+                                  <span className="font-mono text-[12px] tabular-nums text-[#8B95A5]">
+                                    MCap {formatCompactUsd(data.token.marketCapUsd)}
+                                  </span>
+                                )
                               )}
                             </div>
                           </div>
@@ -927,23 +993,63 @@ export function EmbedStudioModal({
                         <div
                           className="rounded-lg border px-3.5 py-2.5"
                           style={{
-                            backgroundColor: "#10141B",
-                            borderColor: "#1D232C",
+                            backgroundColor: isSpoofOrIlliquid
+                              ? isSuspectedSpoof
+                                ? "rgba(239, 68, 68, 0.08)"
+                                : "rgba(245, 158, 11, 0.08)"
+                              : "#10141B",
+                            borderColor: isSpoofOrIlliquid
+                              ? isSuspectedSpoof
+                                ? "rgba(239, 68, 68, 0.45)"
+                                : "rgba(245, 158, 11, 0.45)"
+                              : "#1D232C",
                           }}
                         >
-                          <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8B95A5]">
-                            Overhang / Liquidity
+                          <div
+                            className="font-mono text-[10px] uppercase tracking-[0.14em]"
+                            style={{
+                              color: isSpoofOrIlliquid
+                                ? isSuspectedSpoof
+                                  ? "#F87171"
+                                  : "#FBBF24"
+                                : "#8B95A5",
+                            }}
+                          >
+                            {isSpoofOrIlliquid
+                              ? "Reported Reserve (Inflated)"
+                              : "Overhang / Liquidity"}
                           </div>
                           <div
                             className="mt-1 font-mono text-[20px] font-semibold tabular-nums"
-                            style={{ color: "#F59E0B" }}
+                            style={{
+                              color: isSpoofOrIlliquid
+                                ? isSuspectedSpoof
+                                  ? "#FCA5A5"
+                                  : "#FDE68A"
+                                : "#F59E0B",
+                            }}
                           >
-                            {data.costWall.overhangToLiquidityRatio !== null
+                            {isSpoofOrIlliquid
+                              ? formatCompactUsd(poolLiquidityUsd)
+                              : data.costWall.overhangToLiquidityRatio !== null
                               ? `${data.costWall.overhangToLiquidityRatio.toFixed(2)}×`
                               : "—"}
                           </div>
-                          <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[#8B95A5]">
-                            Pool Liq {formatCompactUsd(poolLiquidityUsd)}
+                          <div
+                            className="mt-0.5 truncate font-mono text-[11px] tabular-nums"
+                            style={{
+                              color: isSpoofOrIlliquid
+                                ? isSuspectedSpoof
+                                  ? "#F87171"
+                                  : "#FBBF24"
+                                : "#8B95A5",
+                            }}
+                          >
+                            {isSpoofOrIlliquid
+                              ? quoteReserveUsd !== null
+                                ? `${quoteSymbol} depth ${formatCompactUsd(quoteReserveUsd)} · Spoof risk`
+                                : "Inflated reserve · Unverified"
+                              : `Pool Liq ${formatCompactUsd(poolLiquidityUsd)}`}
                           </div>
                         </div>
                       </div>

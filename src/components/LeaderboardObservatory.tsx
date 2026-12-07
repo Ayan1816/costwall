@@ -600,7 +600,6 @@ export function LeaderboardObservatory() {
       try {
         const res = await fetch("/api/leaderboard", {
           signal: controller.signal,
-          cache: "no-store",
         });
         if (controller.signal.aborted) return;
 

@@ -76,7 +76,6 @@ export function EmbedWallClient({ address }: EmbedWallClientProps) {
       try {
         const res = await fetch(`/api/token/${encodeURIComponent(address)}`, {
           signal: controller.signal,
-          cache: "no-store",
         });
         const payload: unknown = await res.json().catch(() => null);
         if (!active) return;
@@ -241,6 +240,10 @@ export function EmbedWallClient({ address }: EmbedWallClientProps) {
     ? data.costWall.currentPriceUsd
     : data.token.priceUsd;
   const priceChange = data.token.priceChange24hPct;
+  const isSpoofOrIlliquid = Boolean(
+    data.poolIntegrity?.isIlliquidOrSuspectedSpoof
+  );
+  const isSuspectedSpoof = Boolean(data.poolIntegrity?.isSuspectedSpoof);
   const showLogo = Boolean(
     data.token.imageUrl && failedLogoUrl !== data.token.imageUrl
   );
@@ -291,7 +294,24 @@ export function EmbedWallClient({ address }: EmbedWallClientProps) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {isSpoofOrIlliquid && (
+              <span
+                role="status"
+                title={
+                  data.poolIntegrity?.warningDetail ??
+                  "Reported pool reserve appears inflated or illiquid relative to 24h DEX volume."
+                }
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider ${
+                  isSuspectedSpoof
+                    ? "border-[#EF4444]/60 bg-[#EF4444]/15 text-[#F87171]"
+                    : "border-[#F59E0B]/60 bg-[#F59E0B]/15 text-[#FBBF24]"
+                }`}
+              >
+                <AlertTriangle className="h-3 w-3 shrink-0" />
+                SUSPECTED SPOOF / ILLIQUID
+              </span>
+            )}
             <span
               className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
                 REGIME_BADGE_CLASSES[data.regime.classification]
@@ -310,6 +330,24 @@ export function EmbedWallClient({ address }: EmbedWallClientProps) {
             </Link>
           </div>
         </header>
+
+        {isSpoofOrIlliquid && (
+          <div
+            role="alert"
+            className={`flex items-center gap-2 border-b px-3.5 py-1.5 font-mono text-[10px] ${
+              isSuspectedSpoof
+                ? "border-[#EF4444]/35 bg-[#EF4444]/10 text-[#FCA5A5]"
+                : "border-[#F59E0B]/35 bg-[#F59E0B]/10 text-[#FDE68A]"
+            }`}
+          >
+            <AlertTriangle className="h-3 w-3 shrink-0" />
+            <span className="truncate">
+              {data.poolIntegrity?.warningDetail
+                ? `SUSPECTED SPOOF / ILLIQUID: ${data.poolIntegrity.warningDetail}`
+                : "SUSPECTED SPOOF / ILLIQUID POOL — verify mint address and actual DEX depth before relying on figures."}
+            </span>
+          </div>
+        )}
 
         {/* Key Overhang vs. Resistance Summary Strip */}
         <div className="grid grid-cols-3 divide-x divide-[#1D232C] border-b border-[#1D232C] bg-[#0B0E13]">

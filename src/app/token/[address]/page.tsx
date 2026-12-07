@@ -1,35 +1,17 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { cacheLife } from "next/cache";
+import {
+  getTokenInfo,
+  getTokenOverview,
+  isCoinGeckoApiKeyConfigured,
+  isValidSolanaAddress,
+} from "@/lib/coingecko";
 import { TokenObservatoryClient } from "@/components/TokenObservatoryClient";
 
-const TOKEN_OG_TITLE = "Token Observatory · CostWall";
-const TOKEN_OG_DESCRIPTION =
+const DEFAULT_OG_TITLE = "Token Observatory · CostWall";
+const DEFAULT_OG_DESCRIPTION =
   "Live Solana whale cost-basis walls, profit overhang vs. breakeven resistance analysis, wallet entry benchmarking, and transparent heuristic regime signals.";
-
-export const metadata: Metadata = {
-  title: "Token Observatory",
-  description: TOKEN_OG_DESCRIPTION,
-  openGraph: {
-    type: "website",
-    siteName: "CostWall",
-    title: TOKEN_OG_TITLE,
-    description: TOKEN_OG_DESCRIPTION,
-    images: [
-      {
-        url: "/opengraph-image",
-        width: 1200,
-        height: 630,
-        alt: "CostWall — Solana Whale Cost-Basis Observatory",
-      },
-    ],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: TOKEN_OG_TITLE,
-    description: TOKEN_OG_DESCRIPTION,
-    images: ["/opengraph-image"],
-  },
-};
 
 function safeDecodeAddress(raw: string): string {
   try {
@@ -37,6 +19,101 @@ function safeDecodeAddress(raw: string): string {
   } catch {
     return raw.trim();
   }
+}
+
+async function getCachedTokenMetadataSummary(address: string): Promise<{
+  name: string | null;
+  symbol: string | null;
+} | null> {
+  "use cache";
+  cacheLife("minutes");
+
+  if (!isCoinGeckoApiKeyConfigured() || !isValidSolanaAddress(address)) {
+    return null;
+  }
+
+  try {
+    const info = await getTokenInfo(address);
+    if (info.symbol || info.name) {
+      return { name: info.name, symbol: info.symbol };
+    }
+  } catch {
+    // Fall back to lightweight overview metadata if /info is unavailable
+  }
+
+  try {
+    const overview = await getTokenOverview(address);
+    if (overview.symbol || overview.name) {
+      return { name: overview.name, symbol: overview.symbol };
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ address: string }>;
+}): Promise<Metadata> {
+  const { address } = await params;
+  const decoded = safeDecodeAddress(address);
+  const summary = decoded
+    ? await getCachedTokenMetadataSummary(decoded)
+    : null;
+
+  const symbol = summary?.symbol?.trim() || null;
+  const name = summary?.name?.trim() || null;
+  const displayTicker = symbol ?? name;
+
+  const pageTitle = displayTicker
+    ? `${displayTicker} Cost-Basis Wall`
+    : "Token Observatory";
+  const fullSocialTitle = displayTicker
+    ? `${displayTicker} Cost-Basis Wall · CostWall`
+    : DEFAULT_OG_TITLE;
+  const description = displayTicker
+    ? name && symbol && name.toLowerCase() !== symbol.toLowerCase()
+      ? `Live Solana whale cost-basis wall for ${name} (${symbol}) — mapping top-40 in-profit dump overhang, underwater breakeven resistance, wallet entry benchmarking, and transparent heuristic regime signals.`
+      : `Live Solana whale cost-basis wall for ${displayTicker} — mapping top-40 in-profit dump overhang, underwater breakeven resistance, wallet entry benchmarking, and transparent heuristic regime signals.`
+    : DEFAULT_OG_DESCRIPTION;
+
+  const canonicalPath = decoded
+    ? `/token/${encodeURIComponent(decoded)}`
+    : "/token";
+
+  return {
+    title: pageTitle,
+    description,
+    alternates: {
+      canonical: canonicalPath,
+    },
+    openGraph: {
+      type: "website",
+      siteName: "CostWall",
+      url: canonicalPath,
+      title: fullSocialTitle,
+      description,
+      images: [
+        {
+          url: "/opengraph-image",
+          width: 1200,
+          height: 630,
+          alt: displayTicker
+            ? `${displayTicker} Cost-Basis Wall — CostWall`
+            : "CostWall — Solana Whale Cost-Basis Observatory",
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: fullSocialTitle,
+      description,
+      images: ["/opengraph-image"],
+    },
+  };
 }
 
 async function TokenObservatoryLoader({

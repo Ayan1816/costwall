@@ -264,11 +264,11 @@ export function CostBasisWallChart({
   }, [currentPriceUsd, weightedWhaleCostBasisUsd]);
 
   const svgWidth = 960;
-  const svgHeight = compact ? 276 : 374;
-  const plotLeft = compact ? 54 : 68;
+  const svgHeight = compact ? 286 : 390;
+  const plotLeft = compact ? 58 : 74;
   const plotRight = svgWidth - (compact ? 18 : 24);
   const plotTop = compact ? 58 : 92;
-  const plotBottom = compact ? 228 : 302;
+  const plotBottom = compact ? 234 : 308;
   const plotWidth = plotRight - plotLeft;
   const plotHeight = plotBottom - plotTop;
 
@@ -707,7 +707,7 @@ export function CostBasisWallChart({
       >
         <div className="flex items-center gap-2">
           <span className="inline-block h-2 w-2 rounded-[1px] bg-[#10B981]" />
-          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#10B981]">
+          <span className="font-mono text-[11px] uppercase tracking-[0.1em] text-[#10B981]">
             In-Profit Dump Overhang
           </span>
           {!compact && (
@@ -717,7 +717,7 @@ export function CostBasisWallChart({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] text-[#8B95A5]">
+        <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-[#8B95A5]">
           {weightedWhaleCostBasisUsd !== null &&
             weightedWhaleCostBasisUsd > 0 && (
               <span className="inline-flex items-center gap-1.5">
@@ -752,7 +752,7 @@ export function CostBasisWallChart({
               Bought above spot ·
             </span>
           )}
-          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#EF4444]">
+          <span className="font-mono text-[11px] uppercase tracking-[0.1em] text-[#EF4444]">
             Underwater Breakeven Resistance
           </span>
           <span className="inline-block h-2 w-2 rounded-[1px] bg-[#EF4444]" />
@@ -766,12 +766,15 @@ export function CostBasisWallChart({
         }`}
         onMouseLeave={() => setHoveredBucketId(null)}
       >
-        <svg
-          viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-          className="block h-auto w-full overflow-visible"
-          role="img"
-          aria-label={`${tokenSymbol} whale cost-basis wall across 10 price-multiplier buckets`}
-        >
+        <div className="overflow-x-auto">
+          <svg
+            viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+            className={`block h-auto w-full overflow-visible ${
+              compact ? "min-w-[540px] sm:min-w-0" : "min-w-[660px] sm:min-w-0"
+            }`}
+            role="img"
+            aria-label={`${tokenSymbol} whale cost-basis wall across 10 price-multiplier buckets`}
+          >
           <defs>
             <linearGradient
               id={`greenBar-${uid}`}
@@ -860,10 +863,10 @@ export function CostBasisWallChart({
               />
               <text
                 x={plotLeft - 10}
-                y={tick.y + 3.5}
+                y={tick.y + 4}
                 textAnchor="end"
-                fill="#8B95A5"
-                fontSize={compact ? 10 : 11}
+                fill="#A8B2C1"
+                fontSize={compact ? 11 : 12}
                 fontFamily="var(--font-jetbrains-mono), ui-monospace, monospace"
                 style={{ fontVariantNumeric: "tabular-nums" }}
               >
@@ -978,10 +981,10 @@ export function CostBasisWallChart({
                     {/* Value micro-label above bar */}
                     <text
                       x={geo.centerX}
-                      y={Math.max(plotTop + 11, geo.barY - (compact ? 6 : 8))}
+                      y={Math.max(plotTop + 12, geo.barY - (compact ? 6 : 8))}
                       textAnchor="middle"
                       fill={isActive ? "#F4F1EA" : "#CBD5E1"}
-                      fontSize={compact ? 9.5 : 10.5}
+                      fontSize={compact ? 10.5 : 11.5}
                       fontWeight={isActive ? 600 : 500}
                       fontFamily="var(--font-jetbrains-mono), ui-monospace, monospace"
                       style={{ fontVariantNumeric: "tabular-nums" }}
@@ -1019,11 +1022,11 @@ export function CostBasisWallChart({
                 {/* X-Axis Primary Multiplier Label */}
                 <text
                   x={geo.centerX}
-                  y={plotBottom + (compact ? 17 : 20)}
+                  y={plotBottom + (compact ? 20 : 22)}
                   textAnchor="middle"
-                  fill={isActive ? "#F4F1EA" : hasWhales ? "#CBD5E1" : "#647082"}
-                  fontSize={compact ? 9.5 : 10.5}
-                  fontWeight={isActive ? 600 : 400}
+                  fill={isActive ? "#F4F1EA" : hasWhales ? "#E2E8F0" : "#8B95A5"}
+                  fontSize={compact ? 11 : 12}
+                  fontWeight={isActive ? 600 : 500}
                   fontFamily="var(--font-jetbrains-mono), ui-monospace, monospace"
                   style={{ fontVariantNumeric: "tabular-nums" }}
                 >
@@ -1034,10 +1037,10 @@ export function CostBasisWallChart({
                 {!compact && (
                   <text
                     x={geo.centerX}
-                    y={plotBottom + 36}
+                    y={plotBottom + 40}
                     textAnchor="middle"
-                    fill="#647082"
-                    fontSize={9.5}
+                    fill="#94A3B8"
+                    fontSize={11}
                     fontFamily="var(--font-jetbrains-mono), ui-monospace, monospace"
                     style={{ fontVariantNumeric: "tabular-nums" }}
                   >
@@ -1049,17 +1052,17 @@ export function CostBasisWallChart({
                 {!compact && (
                   <text
                     x={geo.centerX}
-                    y={plotBottom + 51}
+                    y={plotBottom + 57}
                     textAnchor="middle"
                     fill={
                       hasWhales
                         ? isGreen
                           ? "#10B981"
                           : "#EF4444"
-                        : "#3B4454"
+                        : "#647082"
                     }
-                    fillOpacity={hasWhales ? 0.85 : 0.7}
-                    fontSize={9}
+                    fillOpacity={hasWhales ? 0.9 : 0.75}
+                    fontSize={10.5}
                     fontFamily="var(--font-jetbrains-mono), ui-monospace, monospace"
                     style={{ fontVariantNumeric: "tabular-nums" }}
                   >
@@ -1223,6 +1226,7 @@ export function CostBasisWallChart({
             </g>
           )}
         </svg>
+        </div>
 
         {/* Rich Interactive Hover / Focus Tooltip */}
         {hoveredGeo && (
@@ -1333,7 +1337,7 @@ export function CostBasisWallChart({
             sell near breakeven.
           </p>
           {onSelectBucket && (
-            <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#8B95A5]">
+            <span className="font-mono text-[11px] uppercase tracking-[0.1em] text-[#8B95A5]">
               Click any bar to inspect whales
             </span>
           )}

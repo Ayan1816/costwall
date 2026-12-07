@@ -130,6 +130,7 @@ export interface PoolIntegrityAssessment {
   warningLabel: string | null;
   warningDetail: string | null;
   liquidityToVolumeRatio: number | null;
+  quoteReserveUsd: number | null;
 }
 
 export interface SearchRankableRow {
@@ -142,7 +143,79 @@ export interface SearchRankableRow {
 }
 
 export const MIN_REGIME_PRICED_WHALE_COUNT = 3;
-export const MIN_REGIME_COST_BASIS_COVERAGE_PCT = 5;
+export const MIN_REGIME_COST_BASIS_COVERAGE_PCT = 10;
+export const MEDIUM_CONFIDENCE_MIN_COVERAGE_PCT = 20;
+export const HIGH_CONFIDENCE_MIN_COVERAGE_PCT = 35;
+
+/**
+ * Major wrapped assets, stablecoins, and liquid staking SOL derivatives excluded
+ * from the default Long-Tail Overhang Leaderboard so discovery highlights genuine
+ * Solana long-tail tokens.
+ */
+export const EXCLUDED_LEADERBOARD_MAJOR_MINTS = new Set<string>([
+  "So11111111111111111111111111111111111111112", // WSOL
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // USDC
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // USDT
+  "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", // WETH (Wormhole)
+  "2FPyTwcZLUg1MDrwsyoP4D6s1tM7hAkHYRjkNb5w6Pxk", // WETH (Sollet)
+  "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh", // WBTC (Wormhole)
+  "9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E", // WBTC (Sollet)
+  "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij", // cbBTC
+  "7dHbWXmci3dT8UFYWYZweBLXgycu7Y3iL6trKn1Y7ARj", // stSOL
+  "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn", // jitoSOL
+  "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So", // mSOL
+  "bSo13r4TkiE4KumL71LsHTPpL2euBYLFx6h9HP3piy1", // bSOL
+  "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo", // PYUSD
+  "USDSwr9ApdHk5bvJKMjzff41FfuX8bSxdKcR81vTwcA", // USDS
+  "USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB", // USD1
+]);
+
+export const EXCLUDED_LEADERBOARD_MAJOR_SYMBOLS = new Set<string>([
+  "WETH",
+  "WBTC",
+  "WSOL",
+  "SOL",
+  "USDC",
+  "USDT",
+  "STSOL",
+  "JITOSOL",
+  "MSOL",
+  "BSOL",
+  "CBBTC",
+  "PYUSD",
+  "USDS",
+  "USD1",
+]);
+
+export function isExcludedLeaderboardMajorToken(params: {
+  address?: string | null;
+  symbol?: string | null;
+  poolName?: string | null;
+}): boolean {
+  const mint = params.address?.trim();
+  if (mint && EXCLUDED_LEADERBOARD_MAJOR_MINTS.has(mint)) {
+    return true;
+  }
+
+  const normalizedSymbol = params.symbol?.trim().toUpperCase();
+  if (normalizedSymbol && EXCLUDED_LEADERBOARD_MAJOR_SYMBOLS.has(normalizedSymbol)) {
+    return true;
+  }
+
+  if (params.poolName) {
+    const slashIdx = params.poolName.indexOf("/");
+    const rawBase = (
+      slashIdx > 0 ? params.poolName.slice(0, slashIdx) : params.poolName
+    )
+      .trim()
+      .toUpperCase();
+    if (rawBase && EXCLUDED_LEADERBOARD_MAJOR_SYMBOLS.has(rawBase)) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 export interface RegimeSignalContribution {
   id:
@@ -219,6 +292,7 @@ export interface CostWallAnalysisInput {
   netBuyVolume24hUsd?: number | null;
   volume24hUsd?: number | null;
   poolLiquidityUsd?: number | null;
+  quoteTokenLiquidityUsd?: number | null;
   lockedLiquidityPercentage?: number | null;
   userEntryPriceUsd?: number | null;
   /** Optional wallet address being benchmarked; excluded from peer whales to prevent self-comparison double-counting. */
@@ -1044,6 +1118,7 @@ function formatUnsignedCompactUsd(val: number): string {
 export function assessPoolIntegrity(params: {
   liquidityUsd?: number | null;
   volume24hUsd?: number | null;
+  quoteTokenLiquidityUsd?: number | null;
 }): PoolIntegrityAssessment {
   const liq =
     params.liquidityUsd !== null &&
@@ -1058,6 +1133,13 @@ export function assessPoolIntegrity(params: {
     Number.isFinite(params.volume24hUsd) &&
     params.volume24hUsd >= 0
       ? params.volume24hUsd
+      : null;
+  const quoteReserveUsd =
+    params.quoteTokenLiquidityUsd !== null &&
+    params.quoteTokenLiquidityUsd !== undefined &&
+    Number.isFinite(params.quoteTokenLiquidityUsd) &&
+    params.quoteTokenLiquidityUsd >= 0
+      ? params.quoteTokenLiquidityUsd
       : null;
 
   const liquidityToVolumeRatio =
@@ -1097,6 +1179,19 @@ export function assessPoolIntegrity(params: {
     );
   }
 
+  if (
+    liq !== null &&
+    quoteReserveUsd !== null &&
+    liq >= 50_000 &&
+    quoteReserveUsd < 1_000 &&
+    (vol === null || vol < 50_000)
+  ) {
+    isSuspectedSpoof = true;
+    reasons.push(
+      `Actual quote-side reserve (${formatUnsignedCompactUsd(quoteReserveUsd)}) is severely imbalanced against reported reserve (${formatUnsignedCompactUsd(liq)})`
+    );
+  }
+
   const isIlliquidOrSuspectedSpoof = isSuspectedSpoof || isIlliquid;
   const warningLabel = isSuspectedSpoof
     ? "Suspected Spoof Pool"
@@ -1113,6 +1208,7 @@ export function assessPoolIntegrity(params: {
     warningLabel,
     warningDetail,
     liquidityToVolumeRatio,
+    quoteReserveUsd,
   };
 }
 
@@ -1180,6 +1276,7 @@ export function classifyMarketRegime(params: {
   netBuyVolume24hUsd?: number | null;
   volume24hUsd?: number | null;
   poolLiquidityUsd?: number | null;
+  quoteTokenLiquidityUsd?: number | null;
   lockedLiquidityPercentage?: number | null;
   profitOverhangSupplyPct: number;
   underwaterResistanceSupplyPct: number;
@@ -1195,6 +1292,7 @@ export function classifyMarketRegime(params: {
     assessPoolIntegrity({
       liquidityUsd: params.poolLiquidityUsd,
       volume24hUsd: params.volume24hUsd,
+      quoteTokenLiquidityUsd: params.quoteTokenLiquidityUsd,
     });
 
   const scores = {
@@ -1573,7 +1671,7 @@ export function classifyMarketRegime(params: {
     };
   }
 
-  // Strict cost-basis coverage gate: require at least 3 priced whales and 5% coverage
+  // Strict cost-basis coverage gate: require at least 3 priced whales and 10% coverage
   const coveragePct =
     params.costBasisCoveragePct !== undefined &&
     Number.isFinite(params.costBasisCoveragePct)
@@ -1660,7 +1758,21 @@ export function classifyMarketRegime(params: {
     confidence = "LOW";
   }
 
-  const summary = `${winner.label} (${confidence.toLowerCase()} confidence across ${availableSignalCount}/${totalSignalCount} live signals).`;
+  // Coverage-gated confidence caps:
+  // - 10% <= coverage < 20%  -> capped at LOW
+  // - 20% <= coverage < 35%  -> capped at MEDIUM
+  // - HIGH allowed ONLY when coverage >= 35% AND availableSignalCount >= 4
+  if (coveragePct < MEDIUM_CONFIDENCE_MIN_COVERAGE_PCT) {
+    confidence = "LOW";
+  } else if (coveragePct < HIGH_CONFIDENCE_MIN_COVERAGE_PCT) {
+    if (confidence === "HIGH") {
+      confidence = "MEDIUM";
+    }
+  } else if (availableSignalCount < 4 && confidence === "HIGH") {
+    confidence = "MEDIUM";
+  }
+
+  const summary = `${winner.label} (${confidence.toLowerCase()} confidence across ${availableSignalCount}/${totalSignalCount} live signals · ${coveragePct.toFixed(1)}% cost-basis coverage).`;
 
   return {
     classification: winner.label,
@@ -1855,6 +1967,7 @@ export function analyzeCostWall(input: CostWallAnalysisInput): CostWallAnalysisR
   const poolIntegrity = assessPoolIntegrity({
     liquidityUsd: input.poolLiquidityUsd,
     volume24hUsd: input.volume24hUsd,
+    quoteTokenLiquidityUsd: input.quoteTokenLiquidityUsd,
   });
 
   const regime = classifyMarketRegime({
