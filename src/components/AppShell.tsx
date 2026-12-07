@@ -32,6 +32,7 @@ import {
   shortenAddress,
 } from "@/lib/format";
 import { ConnectWalletButton } from "@/components/WalletProvider";
+import { CoinGeckoAttribution } from "@/components/CoinGeckoAttribution";
 
 const SOLANA_MINT_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -333,7 +334,7 @@ function GlobalTokenSearch({
                           imageUrl={row.imageUrl}
                         />
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-mono text-xs font-semibold text-[#F4F1EA]">
                               {row.symbol}
                             </span>
@@ -343,6 +344,24 @@ function GlobalTokenSearch({
                             {(row.dexName || row.dexId) && (
                               <span className="hidden sm:inline-block shrink-0 rounded-[2px] border border-[#1D232C] bg-[#090B0E] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#8B95A5]">
                                 {row.dexName || row.dexId}
+                              </span>
+                            )}
+                            {row.isIlliquidOrSuspectedSpoof && (
+                              <span
+                                title={
+                                  row.poolWarningDetail ??
+                                  "Illiquid or suspected spoofed pool reserve"
+                                }
+                                className={`inline-flex shrink-0 items-center gap-1 rounded-[2px] border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider ${
+                                  row.poolWarningLabel === "Suspected Spoof Pool"
+                                    ? "border-[#EF4444]/45 bg-[#EF4444]/12 text-[#F87171]"
+                                    : "border-[#F59E0B]/45 bg-[#F59E0B]/12 text-[#FBBF24]"
+                                }`}
+                              >
+                                <AlertTriangle className="h-2.5 w-2.5" />
+                                {row.poolWarningLabel === "Suspected Spoof Pool"
+                                  ? "Spoof Risk"
+                                  : "Illiquid"}
                               </span>
                             )}
                           </div>
@@ -360,7 +379,8 @@ function GlobalTokenSearch({
                           </span>
                         </div>
                         <div className="mt-0.5 text-[10px] text-[#8B95A5]">
-                          Liq {formatCompactUsd(row.liquidityUsd)}
+                          Vol {formatCompactUsd(row.volume24hUsd)} · Liq{" "}
+                          {formatCompactUsd(row.liquidityUsd)}
                         </div>
                       </div>
                     </button>
@@ -388,14 +408,10 @@ function GlobalTokenSearch({
 
           <div className="flex items-center justify-between border-t border-[#1D232C] bg-[#0B0E13] px-3.5 py-1.5 font-mono text-[10px] text-[#8B95A5]">
             <span>Solana Mainnet</span>
-            <a
-              href="https://www.coingecko.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-colors hover:text-[#F4F1EA]"
-            >
-              Data powered by CoinGecko
-            </a>
+            <CoinGeckoAttribution
+              variant="compact"
+              className="font-mono text-[10px] text-[#8B95A5] hover:text-[#F4F1EA]"
+            />
           </div>
         </div>
       )}
@@ -511,15 +527,11 @@ function ShellFooter() {
           </div>
 
           <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
-            <a
-              href="https://www.coingecko.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-[3px] border border-[#1D232C] bg-[#10141B] px-3 py-1.5 font-mono text-[11px] font-medium text-[#F4F1EA] transition-colors hover:border-[#28313E] hover:bg-[#151B24]"
-            >
-              <span>Data powered by CoinGecko</span>
-              <ArrowUpRight className="h-3 w-3 text-[#8B95A5]" />
-            </a>
+            <CoinGeckoAttribution
+              variant="pill"
+              showExternalIcon
+              iconStyle="arrow"
+            />
             <span className="font-mono text-[10px] text-[#8B95A5]">
               Live Solana RPC &amp; Onchain Pool Telemetry
             </span>
@@ -545,11 +557,13 @@ export interface AppShellProps {
 
 export function AppShell({ children }: AppShellProps) {
   return (
-    <div className="flex min-h-full flex-1 flex-col bg-[#090B0E] text-[#F4F1EA]">
+    <div className="flex min-h-full w-full min-w-0 flex-1 flex-col overflow-x-clip bg-[#090B0E] text-[#F4F1EA]">
       <Suspense fallback={null}>
         <ShellHeader />
       </Suspense>
-      <main className="flex flex-1 flex-col">{children}</main>
+      <main className="flex w-full min-w-0 flex-1 flex-col overflow-x-hidden">
+        {children}
+      </main>
       <Suspense fallback={null}>
         <ShellFooter />
       </Suspense>

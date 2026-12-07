@@ -34,6 +34,7 @@ import {
   formatUsdPrice,
   shortenAddress,
 } from "@/lib/format";
+import { CoinGeckoAttribution } from "@/components/CoinGeckoAttribution";
 
 export interface EmbedStudioModalProps {
   open: boolean;
@@ -979,16 +980,9 @@ export function EmbedStudioModal({
                         className="mt-3 flex items-center justify-between gap-6 border-t pt-2.5"
                         style={{ borderColor: "#1D232C" }}
                       >
-                        <div className="shrink-0">
-                          <a
-                            href="https://www.coingecko.com"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="font-sans text-[11.5px] font-semibold text-[#F4F1EA] underline-offset-2 hover:underline"
-                          >
-                            Data powered by CoinGecko
-                          </a>
-                          <span className="ml-2 font-mono text-[10px] text-[#8B95A5]">
+                        <div className="flex shrink-0 items-center gap-2">
+                          <CoinGeckoAttribution variant="export" />
+                          <span className="font-mono text-[10px] text-[#8B95A5]">
                             coingecko.com
                           </span>
                         </div>

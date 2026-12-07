@@ -49,6 +49,7 @@ import {
 import { SmartMoneyPanel } from "@/components/SmartMoneyPanel";
 import { HolderLedger } from "@/components/HolderLedger";
 import { EmbedStudioModal } from "@/components/EmbedStudioModal";
+import { CoinGeckoAttribution } from "@/components/CoinGeckoAttribution";
 
 export interface TokenObservatoryClientProps {
   address: string;
@@ -174,7 +175,7 @@ function getFavoredBadgeClass(favored: RegimeSignalContribution["favoredRegime"]
 
 function TokenObservatoryLoadingSkeleton() {
   return (
-    <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
+    <div className="mx-auto w-full min-w-0 max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
       {/* Top breadcrumb + action bar */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="h-5 w-48 animate-pulse rounded bg-[#151B24]" />
@@ -494,7 +495,7 @@ export function TokenObservatoryClient({
       err?.error === "NOT_FOUND";
 
     return (
-      <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full min-w-0 max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
         <Link
           href="/"
           className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.14em] text-[#8B95A5] transition-colors hover:text-[#F4F1EA]"
@@ -586,14 +587,7 @@ export function TokenObservatoryClient({
           </div>
 
           <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-[#1D232C] pt-4 text-xs text-[#8B95A5]">
-            <a
-              href="https://www.coingecko.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium text-[#F4F1EA] underline-offset-2 hover:underline"
-            >
-              Data powered by CoinGecko
-            </a>
+            <CoinGeckoAttribution variant="compact" className="text-xs" />
             <span>Zero mock data policy · Live onchain endpoints only</span>
           </div>
         </div>
@@ -601,8 +595,18 @@ export function TokenObservatoryClient({
     );
   }
 
-  const { token, topPool, costWall, whales, excludedAccounts, topTraders, holdersChart, regime, provenance } =
-    data;
+  const {
+    token,
+    topPool,
+    costWall,
+    whales,
+    excludedAccounts,
+    topTraders,
+    holdersChart,
+    poolIntegrity,
+    regime,
+    provenance,
+  } = data;
 
   const spotPriceUsd = costWall.hasValidPrice
     ? costWall.currentPriceUsd
@@ -625,7 +629,7 @@ export function TokenObservatoryClient({
   const hasRegimeBar = healthyPct + exitPct + capPct > 0;
 
   return (
-    <div className="mx-auto max-w-7xl space-y-8 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+    <div className="mx-auto w-full min-w-0 max-w-7xl space-y-8 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
       {/* Top Breadcrumb & Editorial Utility Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
@@ -660,6 +664,52 @@ export function TokenObservatoryClient({
         </div>
       </div>
 
+      {/* Spoof / Illiquid Pool Integrity Warning Banner */}
+      {poolIntegrity?.isIlliquidOrSuspectedSpoof && (
+        <div
+          role="alert"
+          className={`rounded-xl border p-4 sm:p-5 ${
+            poolIntegrity.isSuspectedSpoof
+              ? "border-[#EF4444]/45 bg-[#EF4444]/10"
+              : "border-[#F59E0B]/45 bg-[#F59E0B]/10"
+          }`}
+        >
+          <div className="flex items-start gap-3.5">
+            <AlertTriangle
+              className={`mt-0.5 h-5 w-5 shrink-0 ${
+                poolIntegrity.isSuspectedSpoof
+                  ? "text-[#F87171]"
+                  : "text-[#FBBF24]"
+              }`}
+            />
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2
+                  className={`font-mono text-xs font-semibold uppercase tracking-[0.14em] ${
+                    poolIntegrity.isSuspectedSpoof
+                      ? "text-[#F87171]"
+                      : "text-[#FBBF24]"
+                  }`}
+                >
+                  {poolIntegrity.warningLabel ?? "Illiquid / Suspected Spoof Pool"}
+                </h2>
+                <span className="rounded border border-[#28313E] bg-[#090B0E]/80 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#CBD5E1]">
+                  Regime Capped: Insufficient Data
+                </span>
+              </div>
+              <p className="text-sm leading-relaxed text-[#F4F1EA]/90">
+                {poolIntegrity.warningDetail
+                  ? `${poolIntegrity.warningDetail}. `
+                  : ""}
+                Verify the exact Solana mint address on Solscan before relying on
+                reported reserve figures—fake or illiquid copycat pools often
+                display inflated liquidity with minimal real trading volume.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 1. Editorial Token Masthead */}
       <section className="rounded-xl border border-[#1D232C] bg-[#10141B] p-5 sm:p-7">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
@@ -681,7 +731,7 @@ export function TokenObservatoryClient({
 
             <div className="min-w-0 space-y-2">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="font-serif text-3xl font-semibold leading-none tracking-tight text-[#F4F1EA] sm:text-4xl">
+                <h1 className="break-words font-serif text-3xl font-semibold leading-none tracking-tight text-[#F4F1EA] sm:text-4xl">
                   {token.name}
                 </h1>
                 <span className="rounded-md border border-[#28313E] bg-[#151B24] px-2.5 py-0.5 font-mono text-xs font-medium uppercase tracking-wider text-[#A8B2C1]">
@@ -1271,15 +1321,11 @@ export function TokenObservatoryClient({
                   Market &amp; Onchain Attribution
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <a
-                    href="https://www.coingecko.com"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 font-sans text-sm font-semibold text-[#F4F1EA] underline-offset-4 hover:underline"
-                  >
-                    Data powered by CoinGecko
-                    <ExternalLink className="h-3.5 w-3.5 text-[#8B95A5]" />
-                  </a>
+                  <CoinGeckoAttribution
+                    variant="compact"
+                    showExternalIcon
+                    className="text-sm font-semibold"
+                  />
                 </div>
                 <p className="mt-2 font-mono text-xs tabular-nums text-[#8B95A5]">
                   UTC Timestamp: {formatTimestampUtc(provenance.fetchedAt)}
@@ -1361,14 +1407,7 @@ export function TokenObservatoryClient({
 
         {/* Always-Visible Compact Attribution Line */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#1D232C] bg-[#0D1117] px-5 py-2.5 text-xs text-[#8B95A5] sm:px-6">
-          <a
-            href="https://www.coingecko.com"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-medium text-[#F4F1EA] underline-offset-2 hover:underline"
-          >
-            Data powered by CoinGecko
-          </a>
+          <CoinGeckoAttribution variant="compact" className="text-xs" />
           <span className="font-mono text-[11px] tabular-nums">
             Live Mint: {shortenAddress(token.address, 6, 6)}
           </span>

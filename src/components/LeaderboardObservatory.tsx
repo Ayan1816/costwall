@@ -20,7 +20,6 @@ import {
   ArrowUpRight,
   ChevronRight,
   Clock,
-  ExternalLink,
   Info,
   Lock,
   RefreshCw,
@@ -28,6 +27,7 @@ import {
   ShieldAlert,
   X,
 } from "lucide-react";
+import { CoinGeckoAttribution } from "@/components/CoinGeckoAttribution";
 import {
   COSTWALL_HEURISTIC_DISCLAIMER,
   type ApiErrorResponse,
@@ -92,7 +92,6 @@ interface SearchLoadState {
 
 const SOLANA_BASE58_MINT_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const SEARCH_DEBOUNCE_MS = 320;
-const COINGECKO_HOME_URL = "https://www.coingecko.com";
 
 const REGIME_ORDER: Record<MarketRegimeLabel, number> = {
   "Healthy Accumulation": 0,
@@ -1019,6 +1018,27 @@ export function LeaderboardObservatory() {
           );
 
     const sorted = [...filtered].sort((a, b) => {
+      // Keep tokens with real priced-whale coverage ranked above Insufficient Data / spoof rows
+      if (
+        sortColumn === "profitOverhangSupplyPct" ||
+        sortColumn === "underwaterResistanceSupplyPct" ||
+        sortColumn === "regime"
+      ) {
+        const aInsufficient =
+          a.regime.classification === "Insufficient Data" ||
+          a.isIlliquidOrSuspectedSpoof
+            ? 1
+            : 0;
+        const bInsufficient =
+          b.regime.classification === "Insufficient Data" ||
+          b.isIlliquidOrSuspectedSpoof
+            ? 1
+            : 0;
+        if (aInsufficient !== bInsufficient) {
+          return aInsufficient - bInsufficient;
+        }
+      }
+
       let cmp = 0;
       switch (sortColumn) {
         case "symbol":
@@ -1147,8 +1167,8 @@ export function LeaderboardObservatory() {
   const isSearchActive = searchState.status !== "idle";
 
   return (
-    <div className="bg-[#090B0E] text-[#F4F1EA]">
-      <div className="mx-auto max-w-[1440px] px-4 py-7 sm:px-6 sm:py-9 lg:px-8 lg:py-11">
+    <div className="w-full min-w-0 bg-[#090B0E] text-[#F4F1EA]">
+      <div className="mx-auto w-full min-w-0 max-w-[1440px] px-4 py-7 sm:px-6 sm:py-9 lg:px-8 lg:py-11">
         {/* ----------------------------------------------------------------- */}
         {/* 1. EDITORIAL HERO MASTHEAD                                        */}
         {/* ----------------------------------------------------------------- */}
@@ -1188,15 +1208,7 @@ export function LeaderboardObservatory() {
               <span className="text-[#28313E]" aria-hidden="true">
                 ·
               </span>
-              <a
-                href={COINGECKO_HOME_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[#F4F1EA]/80 underline decoration-[#28313E] underline-offset-4 transition-colors hover:text-[#F4F1EA] hover:decoration-[#F4F1EA]"
-              >
-                <span>Data powered by CoinGecko</span>
-                <ExternalLink className="h-3 w-3" />
-              </a>
+              <CoinGeckoAttribution variant="inline" showExternalIcon />
             </div>
           </div>
 
@@ -1659,17 +1671,42 @@ export function LeaderboardObservatory() {
                                   size="sm"
                                 />
                                 <div className="min-w-0">
-                                  <div className="flex items-center gap-2">
+                                  <div className="flex flex-wrap items-center gap-2">
                                     <span className="font-sans text-sm font-semibold text-[#F4F1EA] group-hover:underline group-hover:decoration-[#8B95A5] group-hover:underline-offset-4">
                                       {item.symbol}
                                     </span>
                                     <span className="font-mono text-[10px] text-[#8B95A5]">
                                       {shortenAddress(item.address, 4, 4)}
                                     </span>
+                                    {item.isIlliquidOrSuspectedSpoof ? (
+                                      <span
+                                        title={
+                                          item.poolWarningDetail ??
+                                          "Illiquid or suspected spoofed pool reserve"
+                                        }
+                                        className={`inline-flex items-center gap-1 rounded-xs border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
+                                          item.poolWarningLabel ===
+                                          "Suspected Spoof Pool"
+                                            ? "border-[#EF4444]/45 bg-[#EF4444]/12 text-[#F87171]"
+                                            : "border-[#F59E0B]/45 bg-[#F59E0B]/12 text-[#FBBF24]"
+                                        }`}
+                                      >
+                                        <AlertTriangle className="h-3 w-3 shrink-0" />
+                                        <span>
+                                          {item.poolWarningLabel ?? "Illiquid Pool"}
+                                        </span>
+                                      </span>
+                                    ) : null}
                                   </div>
-                                  <p className="max-w-[220px] truncate text-xs text-[#8B95A5]">
+                                  <p className="max-w-[260px] truncate text-xs text-[#8B95A5]">
                                     {item.name}
                                   </p>
+                                  {item.isIlliquidOrSuspectedSpoof &&
+                                  item.poolWarningDetail ? (
+                                    <p className="mt-0.5 max-w-[320px] truncate font-mono text-[10px] text-[#F59E0B]/90">
+                                      {item.poolWarningDetail}
+                                    </p>
+                                  ) : null}
                                 </div>
                               </Link>
                             </td>
@@ -1748,13 +1785,35 @@ export function LeaderboardObservatory() {
                               size="sm"
                             />
                             <div className="min-w-0">
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="font-sans text-sm font-semibold text-[#F4F1EA]">
                                   {item.symbol}
                                 </span>
                                 {dexLabel ? (
                                   <span className="border border-[#1D232C] bg-[#090B0E] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[#8B95A5]">
                                     {dexLabel}
+                                  </span>
+                                ) : null}
+                                {item.isIlliquidOrSuspectedSpoof ? (
+                                  <span
+                                    title={
+                                      item.poolWarningDetail ??
+                                      "Illiquid or suspected spoofed pool reserve"
+                                    }
+                                    className={`inline-flex items-center gap-1 border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider ${
+                                      item.poolWarningLabel ===
+                                      "Suspected Spoof Pool"
+                                        ? "border-[#EF4444]/45 bg-[#EF4444]/12 text-[#F87171]"
+                                        : "border-[#F59E0B]/45 bg-[#F59E0B]/12 text-[#FBBF24]"
+                                    }`}
+                                  >
+                                    <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+                                    <span>
+                                      {item.poolWarningLabel ===
+                                      "Suspected Spoof Pool"
+                                        ? "Spoof Risk"
+                                        : "Illiquid"}
+                                    </span>
                                   </span>
                                 ) : null}
                               </div>
@@ -1838,14 +1897,7 @@ export function LeaderboardObservatory() {
                   <span className="text-[#28313E]" aria-hidden="true">
                     ·
                   </span>
-                  <a
-                    href={COINGECKO_HOME_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[#F4F1EA]/80 underline decoration-[#28313E] underline-offset-4 transition-colors hover:text-[#F4F1EA]"
-                  >
-                    Data powered by CoinGecko
-                  </a>
+                  <CoinGeckoAttribution variant="inline" />
                 </div>
               ) : null}
 
@@ -2268,13 +2320,30 @@ export function LeaderboardObservatory() {
                                   symbol={row.symbol}
                                 />
                                 <div className="min-w-0">
-                                  <div className="flex items-center gap-2">
+                                  <div className="flex flex-wrap items-center gap-2">
                                     <span className="font-sans text-sm font-semibold text-[#F4F1EA] group-hover:underline group-hover:decoration-[#8B95A5] group-hover:underline-offset-4">
                                       {row.symbol}
                                     </span>
                                     {dexLabel ? (
                                       <span className="border border-[#1D232C] bg-[#090B0E] px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#8B95A5]">
                                         {dexLabel}
+                                      </span>
+                                    ) : null}
+                                    {row.isIlliquidOrSuspectedSpoof ? (
+                                      <span
+                                        title={
+                                          row.poolWarningDetail ??
+                                          "Illiquid or suspected spoofed pool reserve"
+                                        }
+                                        className="inline-flex items-center gap-1 border border-[#F59E0B]/45 bg-[#F59E0B]/12 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-[#FBBF24]"
+                                      >
+                                        <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+                                        <span>
+                                          {row.poolWarningLabel ===
+                                          "Suspected Spoof Pool"
+                                            ? "Spoof Risk"
+                                            : "Illiquid"}
+                                        </span>
                                       </span>
                                     ) : null}
                                   </div>
@@ -2464,6 +2533,23 @@ export function LeaderboardObservatory() {
                                     {dexLabel}
                                   </span>
                                 ) : null}
+                                {row.isIlliquidOrSuspectedSpoof ? (
+                                  <span
+                                    title={
+                                      row.poolWarningDetail ??
+                                      "Illiquid or suspected spoofed pool reserve"
+                                    }
+                                    className="inline-flex items-center gap-1 border border-[#F59E0B]/45 bg-[#F59E0B]/12 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-[#FBBF24]"
+                                  >
+                                    <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+                                    <span>
+                                      {row.poolWarningLabel ===
+                                      "Suspected Spoof Pool"
+                                        ? "Spoof Risk"
+                                        : "Illiquid"}
+                                    </span>
+                                  </span>
+                                ) : null}
                               </div>
                               <p className="truncate text-xs text-[#8B95A5]">
                                 {row.name} · {shortenAddress(row.address, 4, 4)}
@@ -2636,9 +2722,10 @@ export function LeaderboardObservatory() {
                 03 · Transparent Regime Classification
               </p>
               <p className="mt-2 text-xs leading-relaxed text-[#8B95A5]">
-                Regimes combine whale cost-basis overhang, 24h net DEX buy/sell
-                volume, and locked liquidity heuristics—with full signal-level
-                breakdowns inside each token observatory.
+                Regimes combine all 5 live onchain signals—top-trader exits,
+                30d holder trajectory, 24h net DEX buy/sell volume, locked
+                liquidity, and whale cost-basis overhang—strictly gated by
+                minimum whale pricing coverage and pool liquidity integrity.
               </p>
             </div>
           </div>
@@ -2649,15 +2736,11 @@ export function LeaderboardObservatory() {
               <p>{COSTWALL_HEURISTIC_DISCLAIMER}</p>
             </div>
 
-            <a
-              href={COINGECKO_HOME_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[11px] text-[#F4F1EA]/85 underline decoration-[#28313E] underline-offset-4 transition-colors hover:text-[#F4F1EA] hover:decoration-[#F4F1EA]"
-            >
-              <span>Data powered by CoinGecko</span>
-              <ExternalLink className="h-3 w-3" />
-            </a>
+            <CoinGeckoAttribution
+              variant="inline"
+              showExternalIcon
+              className="shrink-0"
+            />
           </div>
         </section>
       </div>

@@ -428,7 +428,7 @@ export function HolderLedger({
       )}
 
       {/* Main Tabbed Ledger Frame */}
-      <div className="border border-[#1D232C] bg-[#10141B]">
+      <div className="min-w-0 max-w-full border border-[#1D232C] bg-[#10141B]">
         {/* Editorial Tabs Header */}
         <div
           role="tablist"

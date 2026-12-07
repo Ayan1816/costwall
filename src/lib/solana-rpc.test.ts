@@ -7,10 +7,13 @@ import {
 } from "@solana/web3.js";
 import {
   classifyHolderAccountsOnchain,
+  DEFAULT_SOLANA_RPC_URL,
+  getSolanaRpcUrl,
   isOnCurveSolanaAddress,
   isValidSolanaPublicKey,
   KNOWN_DEX_AMM_PROGRAM_IDS,
   parseSolanaPublicKey,
+  sanitizeSolanaRpcUrlForDisplay,
   SPL_TOKEN_PROGRAM_ID,
 } from "./solana-rpc";
 import {
@@ -329,5 +332,30 @@ describe("classifyHolderAccountsOnchain — batched RPC inspection & timeout fal
     expect(analysis.filter.excluded[0].reason).toBe("VAULT_OR_PROGRAM");
     expect(analysis.profitOverhangSupplyPct).toBeCloseTo(5.0, 6);
     expect(analysis.weightedWhaleCostBasisUsd).toBeCloseTo(0.5, 6);
+  });
+
+  it("prefers server-only SOLANA_RPC_URL over NEXT_PUBLIC_SOLANA_RPC_URL and sanitizes credentials for display", () => {
+    const prevServer = process.env.SOLANA_RPC_URL;
+    const prevPublic = process.env.NEXT_PUBLIC_SOLANA_RPC_URL;
+
+    try {
+      process.env.SOLANA_RPC_URL = "https://mainnet.helius-rpc.com/?api-key=secret-key";
+      process.env.NEXT_PUBLIC_SOLANA_RPC_URL = "https://public.example-rpc.com";
+      expect(getSolanaRpcUrl()).toBe("https://mainnet.helius-rpc.com/?api-key=secret-key");
+      expect(sanitizeSolanaRpcUrlForDisplay(getSolanaRpcUrl())).toBe(
+        "https://mainnet.helius-rpc.com"
+      );
+
+      delete process.env.SOLANA_RPC_URL;
+      expect(getSolanaRpcUrl()).toBe("https://public.example-rpc.com");
+
+      delete process.env.NEXT_PUBLIC_SOLANA_RPC_URL;
+      expect(getSolanaRpcUrl()).toBe(DEFAULT_SOLANA_RPC_URL);
+    } finally {
+      if (prevServer !== undefined) process.env.SOLANA_RPC_URL = prevServer;
+      else delete process.env.SOLANA_RPC_URL;
+      if (prevPublic !== undefined) process.env.NEXT_PUBLIC_SOLANA_RPC_URL = prevPublic;
+      else delete process.env.NEXT_PUBLIC_SOLANA_RPC_URL;
+    }
   });
 });

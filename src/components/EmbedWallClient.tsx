@@ -16,6 +16,7 @@ import {
   formatUsdPrice,
 } from "@/lib/format";
 import { CostBasisWallChart } from "@/components/CostBasisWallChart";
+import { CoinGeckoAttribution } from "@/components/CoinGeckoAttribution";
 
 export interface EmbedWallClientProps {
   address: string;
@@ -227,14 +228,7 @@ export function EmbedWallClient({ address }: EmbedWallClientProps) {
           </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#1D232C] pt-2.5 text-[10px] text-[#8B95A5]">
-            <a
-              href="https://www.coingecko.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium text-[#F4F1EA] underline-offset-2 hover:underline"
-            >
-              Data powered by CoinGecko
-            </a>
+            <CoinGeckoAttribution variant="compact" className="text-[10px]" />
             <span>{COSTWALL_HEURISTIC_DISCLAIMER}</span>
           </div>
         </div>
@@ -382,14 +376,10 @@ export function EmbedWallClient({ address }: EmbedWallClientProps) {
 
         {/* Compliant Embed Footer */}
         <footer className="flex flex-col gap-1 border-t border-[#1D232C] bg-[#0B0E13] px-3.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-          <a
-            href="https://www.coingecko.com"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="shrink-0 font-sans text-[11px] font-semibold text-[#F4F1EA] underline-offset-2 hover:underline"
-          >
-            Data powered by CoinGecko
-          </a>
+          <CoinGeckoAttribution
+            variant="compact"
+            className="shrink-0 font-semibold"
+          />
           <p className="text-[10px] leading-snug text-[#8B95A5] sm:text-right">
             {COSTWALL_HEURISTIC_DISCLAIMER}
           </p>

@@ -2,9 +2,11 @@ import { connection, NextRequest, NextResponse } from "next/server";
 import {
   getMegafilterPools,
   getPoolDetail,
+  getTokenHoldersChart,
   getTokenInfo,
   getTokenOverview,
   getTokenTopHolders,
+  getTokenTopTraders,
   isCoinGeckoApiKeyConfigured,
   searchSolanaPools,
   CoinGeckoApiError,
@@ -13,7 +15,9 @@ import {
 } from "@/lib/coingecko";
 import {
   analyzeCostWall,
+  assessPoolIntegrity,
   COSTWALL_HEURISTIC_DISCLAIMER,
+  rankSearchTokenRows,
   type MarketRegimeLabel,
   type RegimeConfidence,
 } from "@/lib/costwall-math";
@@ -30,7 +34,7 @@ import {
   SOLANA_QUOTE_BASE_MINTS,
 } from "@/lib/api-utils";
 
-const LEADERBOARD_CACHE_TTL_MS = 60_000;
+const LEADERBOARD_CACHE_TTL_MS = 120_000;
 const LEADERBOARD_TOKEN_LIMIT = 10;
 const LEADERBOARD_ENRICH_CONCURRENCY = 3;
 
@@ -60,6 +64,9 @@ export interface LeaderboardTokenRow {
   costBasisCoveragePct: number;
   pricedWhaleCount: number;
   excludedAccountCount: number;
+  isIlliquidOrSuspectedSpoof: boolean;
+  poolWarningLabel: string | null;
+  poolWarningDetail: string | null;
   regime: {
     classification: MarketRegimeLabel;
     confidence: RegimeConfidence;
@@ -89,6 +96,10 @@ export interface SearchTokenRow {
   fdvUsd: number | null;
   marketCapUsd: number | null;
   gtScore: number | null;
+  coingeckoCoinId: string | null;
+  isIlliquidOrSuspectedSpoof: boolean;
+  poolWarningLabel: string | null;
+  poolWarningDetail: string | null;
   solscanUrl: string;
 }
 
@@ -115,9 +126,31 @@ function selectTopUniqueSolanaPools(
     if (!isValidSolanaPublicKey(mint)) continue;
 
     const existing = bestByMint.get(mint);
+    if (!existing) {
+      bestByMint.set(mint, pool);
+      continue;
+    }
+
+    const candSpoof = assessPoolIntegrity({
+      liquidityUsd: pool.reserveInUsd,
+      volume24hUsd: pool.volumeUsd.h24,
+    }).isIlliquidOrSuspectedSpoof;
+    const existingSpoof = assessPoolIntegrity({
+      liquidityUsd: existing.reserveInUsd,
+      volume24hUsd: existing.volumeUsd.h24,
+    }).isIlliquidOrSuspectedSpoof;
+
+    if (!candSpoof && existingSpoof) {
+      bestByMint.set(mint, pool);
+      continue;
+    }
+    if (candSpoof && !existingSpoof) {
+      continue;
+    }
+
     const currentLiq = pool.reserveInUsd ?? 0;
-    const existingLiq = existing?.reserveInUsd ?? -1;
-    if (!existing || currentLiq > existingLiq) {
+    const existingLiq = existing.reserveInUsd ?? -1;
+    if (currentLiq > existingLiq) {
       bestByMint.set(mint, pool);
     }
   }
@@ -151,22 +184,35 @@ async function computeFreshLeaderboard(): Promise<CachedLeaderboardPayload> {
         `/onchain/networks/solana/tokens/${mint}/top_holders?holders=40&include_pnl_details=true`
       );
       endpointsCalled.add(
+        `/onchain/networks/solana/tokens/${mint}/top_traders?traders=50&include_address_label=true`
+      );
+      endpointsCalled.add(
+        `/onchain/networks/solana/tokens/${mint}/holders_chart?days=30`
+      );
+      endpointsCalled.add(
         `/onchain/networks/solana/pools/${pool.poolAddress}?include_volume_breakdown=true&include_composition=true`
       );
 
-      const [holdersRes, poolDetailRes] = await Promise.allSettled([
-        getTokenTopHolders(mint, { holders: 40, includePnlDetails: true }),
-        getPoolDetail(pool.poolAddress),
-      ]);
+      const [holdersRes, tradersRes, holdersChartRes, poolDetailRes] =
+        await Promise.allSettled([
+          getTokenTopHolders(mint, { holders: 40, includePnlDetails: true }),
+          getTokenTopTraders(mint, { traders: 50, includeAddressLabel: true }),
+          getTokenHoldersChart(mint, { days: 30 }),
+          getPoolDetail(pool.poolAddress),
+        ]);
 
       const holders = holdersRes.status === "fulfilled" ? holdersRes.value.holders : [];
+      const topTraders =
+        tradersRes.status === "fulfilled" ? tradersRes.value.traders : [];
+      const holdersChart =
+        holdersChartRes.status === "fulfilled" ? holdersChartRes.value.points : [];
       const poolDetail: PoolDetailResult | null =
         poolDetailRes.status === "fulfilled" ? poolDetailRes.value : null;
 
       const onchainClass = await classifyHolderAccountsOnchain(
         holders.map((h) => h.address),
         [pool.poolAddress],
-        { skipRpc: true }
+        { timeoutMs: 2_000 }
       );
 
       const priceUsd =
@@ -184,6 +230,8 @@ async function computeFreshLeaderboard(): Promise<CachedLeaderboardPayload> {
         holders,
         knownPoolAddresses: [pool.poolAddress],
         onchainExclusions: onchainClass.exclusions,
+        topTraders,
+        holdersChart,
         netBuyVolume24hUsd,
         volume24hUsd,
         poolLiquidityUsd: liquidityUsd,
@@ -223,6 +271,9 @@ async function computeFreshLeaderboard(): Promise<CachedLeaderboardPayload> {
         costBasisCoveragePct: analysis.costBasisCoveragePct,
         pricedWhaleCount: analysis.pricedWhales.length,
         excludedAccountCount: analysis.filter.excluded.length,
+        isIlliquidOrSuspectedSpoof: analysis.poolIntegrity.isIlliquidOrSuspectedSpoof,
+        poolWarningLabel: analysis.poolIntegrity.warningLabel,
+        poolWarningDetail: analysis.poolIntegrity.warningDetail,
         regime: {
           classification: analysis.regime.classification,
           confidence: analysis.regime.confidence,
@@ -234,7 +285,26 @@ async function computeFreshLeaderboard(): Promise<CachedLeaderboardPayload> {
     }
   );
 
-  const tokens = enrichedRows.filter((row): row is LeaderboardTokenRow => row !== null);
+  // Rank tokens with real priced whale coverage & non-spoof pools above Insufficient Data
+  const tokens = enrichedRows
+    .filter((row): row is LeaderboardTokenRow => row !== null)
+    .sort((a, b) => {
+      const aInsufficient =
+        a.regime.classification === "Insufficient Data" ||
+        a.isIlliquidOrSuspectedSpoof
+          ? 1
+          : 0;
+      const bInsufficient =
+        b.regime.classification === "Insufficient Data" ||
+        b.isIlliquidOrSuspectedSpoof
+          ? 1
+          : 0;
+      if (aInsufficient !== bInsufficient) return aInsufficient - bInsufficient;
+      if (b.profitOverhangSupplyPct !== a.profitOverhangSupplyPct) {
+        return b.profitOverhangSupplyPct - a.profitOverhangSupplyPct;
+      }
+      return (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0);
+    });
 
   return {
     tokens,
@@ -284,9 +354,30 @@ async function handleSearchQuery(query: string): Promise<NextResponse> {
     const overview = overviewRes.value;
     const info = infoRes.status === "fulfilled" ? infoRes.value : null;
     const primaryPool =
-      [...overview.topPools].sort(
-        (a, b) => (b.reserveInUsd ?? 0) - (a.reserveInUsd ?? 0)
-      )[0] ?? null;
+      [...overview.topPools].sort((a, b) => {
+        const aSpoof = assessPoolIntegrity({
+          liquidityUsd: a.reserveInUsd,
+          volume24hUsd: a.volume24hUsd,
+        }).isIlliquidOrSuspectedSpoof
+          ? 1
+          : 0;
+        const bSpoof = assessPoolIntegrity({
+          liquidityUsd: b.reserveInUsd,
+          volume24hUsd: b.volume24hUsd,
+        }).isIlliquidOrSuspectedSpoof
+          ? 1
+          : 0;
+        if (aSpoof !== bSpoof) return aSpoof - bSpoof;
+        const volDiff = (b.volume24hUsd ?? 0) - (a.volume24hUsd ?? 0);
+        if (volDiff !== 0) return volDiff;
+        return (b.reserveInUsd ?? 0) - (a.reserveInUsd ?? 0);
+      })[0] ?? null;
+
+    const liquidityUsd =
+      primaryPool?.reserveInUsd ?? overview.totalReserveInUsd ?? null;
+    const volume24hUsd =
+      primaryPool?.volume24hUsd ?? overview.volume24hUsd ?? null;
+    const integrity = assessPoolIntegrity({ liquidityUsd, volume24hUsd });
 
     const row: SearchTokenRow = {
       address: overview.address,
@@ -299,11 +390,15 @@ async function handleSearchQuery(query: string): Promise<NextResponse> {
       dexName: null,
       priceUsd: overview.priceUsd ?? primaryPool?.baseTokenPriceUsd ?? null,
       priceChange24hPct: primaryPool?.priceChangePercentage24h ?? null,
-      liquidityUsd: overview.totalReserveInUsd ?? primaryPool?.reserveInUsd ?? null,
-      volume24hUsd: overview.volume24hUsd ?? primaryPool?.volume24hUsd ?? null,
+      liquidityUsd,
+      volume24hUsd,
       fdvUsd: overview.fdvUsd ?? primaryPool?.fdvUsd ?? null,
       marketCapUsd: overview.marketCapUsd ?? primaryPool?.marketCapUsd ?? null,
       gtScore: info?.gtScore ?? null,
+      coingeckoCoinId: info?.coingeckoCoinId ?? overview.coingeckoCoinId ?? null,
+      isIlliquidOrSuspectedSpoof: integrity.isIlliquidOrSuspectedSpoof,
+      poolWarningLabel: integrity.warningLabel,
+      poolWarningDetail: integrity.warningDetail,
       solscanUrl: solscanTokenUrl(overview.address),
     };
 
@@ -329,9 +424,30 @@ async function handleSearchQuery(query: string): Promise<NextResponse> {
     const mint = pool.baseTokenAddress?.trim();
     if (!mint || !isValidSolanaPublicKey(mint)) continue;
 
+    const integrity = assessPoolIntegrity({
+      liquidityUsd: pool.reserveInUsd,
+      volume24hUsd: pool.volume24hUsd,
+    });
+
     const existing = byMint.get(mint);
-    const liq = pool.reserveInUsd ?? 0;
-    if (existing && (existing.liquidityUsd ?? 0) >= liq) continue;
+    if (existing) {
+      // For the same mint, prefer non-spoof pools, then higher 24h volume, then higher liquidity
+      if (existing.isIlliquidOrSuspectedSpoof && !integrity.isIlliquidOrSuspectedSpoof) {
+        // Candidate replaces spoof/illiquid existing pool
+      } else if (
+        !existing.isIlliquidOrSuspectedSpoof &&
+        integrity.isIlliquidOrSuspectedSpoof
+      ) {
+        continue;
+      } else {
+        const candVol = pool.volume24hUsd ?? 0;
+        const existingVol = existing.volume24hUsd ?? 0;
+        if (existingVol > candVol) continue;
+        if (existingVol === candVol && (existing.liquidityUsd ?? 0) >= (pool.reserveInUsd ?? 0)) {
+          continue;
+        }
+      }
+    }
 
     const fallbackSymbol = parseBaseSymbolFromPoolName(pool.name) ?? mint.slice(0, 6);
     const symbol = pool.baseToken?.symbol ?? fallbackSymbol;
@@ -353,13 +469,18 @@ async function handleSearchQuery(query: string): Promise<NextResponse> {
       fdvUsd: pool.fdvUsd,
       marketCapUsd: pool.marketCapUsd,
       gtScore: null,
+      coingeckoCoinId: pool.baseToken?.coingeckoCoinId ?? null,
+      isIlliquidOrSuspectedSpoof: integrity.isIlliquidOrSuspectedSpoof,
+      poolWarningLabel: integrity.warningLabel,
+      poolWarningDetail: integrity.warningDetail,
       solscanUrl: solscanTokenUrl(mint),
     });
   }
 
-  const results = Array.from(byMint.values())
-    .sort((a, b) => (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0))
-    .slice(0, 15);
+  const results = rankSearchTokenRows(Array.from(byMint.values()), query).slice(
+    0,
+    15
+  );
 
   return NextResponse.json({
     mode: "search",

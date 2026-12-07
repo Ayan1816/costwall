@@ -6,6 +6,7 @@ import {
   type HolderTrajectoryMetrics,
   type MarketRegimeAnalysis,
   type MarketRegimeLabel,
+  type PoolIntegrityAssessment,
   type RegimeConfidence,
   type RegimeSignalContribution,
   type TopTradersMetrics,
@@ -32,6 +33,7 @@ export {
   type HolderTrajectoryMetrics,
   type MarketRegimeAnalysis,
   type MarketRegimeLabel,
+  type PoolIntegrityAssessment,
   type RegimeConfidence,
   type RegimeSignalContribution,
   type TopTradersMetrics,
@@ -90,6 +92,9 @@ export interface LeaderboardTokenRow {
   costBasisCoveragePct: number;
   pricedWhaleCount: number;
   excludedAccountCount: number;
+  isIlliquidOrSuspectedSpoof: boolean;
+  poolWarningLabel: string | null;
+  poolWarningDetail: string | null;
   regime: {
     classification: MarketRegimeLabel;
     confidence: RegimeConfidence;
@@ -119,6 +124,10 @@ export interface SearchTokenRow {
   fdvUsd: number | null;
   marketCapUsd: number | null;
   gtScore: number | null;
+  coingeckoCoinId: string | null;
+  isIlliquidOrSuspectedSpoof: boolean;
+  poolWarningLabel: string | null;
+  poolWarningDetail: string | null;
   solscanUrl: string;
 }
 
@@ -256,6 +265,7 @@ export interface TokenObservatoryResponse {
     points: HolderChartPoint[];
     trajectory: HolderTrajectoryMetrics;
   };
+  poolIntegrity: PoolIntegrityAssessment;
   regime: MarketRegimeAnalysis;
   disclaimer: string;
   provenance: DataProvenance;

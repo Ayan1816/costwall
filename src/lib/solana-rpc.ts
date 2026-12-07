@@ -96,8 +96,29 @@ export interface ClassifyHolderAccountsOptions {
 const connectionCache = new Map<string, Connection>();
 
 export function getSolanaRpcUrl(): string {
-  const configured = process.env.NEXT_PUBLIC_SOLANA_RPC_URL?.trim();
-  return configured && configured.length > 0 ? configured : DEFAULT_SOLANA_RPC_URL;
+  const serverRpc = process.env.SOLANA_RPC_URL?.trim();
+  if (serverRpc && serverRpc.length > 0) {
+    return serverRpc;
+  }
+  const publicRpc = process.env.NEXT_PUBLIC_SOLANA_RPC_URL?.trim();
+  if (publicRpc && publicRpc.length > 0) {
+    return publicRpc;
+  }
+  return DEFAULT_SOLANA_RPC_URL;
+}
+
+/**
+ * Strips query strings and auth credentials from a Solana RPC URL before
+ * exposing it in client-facing provenance payloads so private server-only
+ * SOLANA_RPC_URL API keys are never leaked.
+ */
+export function sanitizeSolanaRpcUrlForDisplay(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.origin;
+  } catch {
+    return DEFAULT_SOLANA_RPC_URL;
+  }
 }
 
 export function getSolanaConnection(rpcUrl?: string): Connection {

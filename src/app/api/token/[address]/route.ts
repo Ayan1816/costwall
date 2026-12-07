@@ -13,6 +13,7 @@ import {
 } from "@/lib/coingecko";
 import {
   analyzeCostWall,
+  assessPoolIntegrity,
   COSTWALL_HEURISTIC_DISCLAIMER,
 } from "@/lib/costwall-math";
 import {
@@ -20,6 +21,7 @@ import {
   getSolanaRpcUrl,
   isValidSolanaPublicKey,
   parseSolanaPublicKey,
+  sanitizeSolanaRpcUrlForDisplay,
   solscanAccountUrl,
   solscanTokenUrl,
 } from "@/lib/solana-rpc";
@@ -150,10 +152,24 @@ export async function GET(
           ),
           null);
 
-    // Select top liquidity pool for deep volume/composition/lock inspection
-    const sortedIncludedPools = [...overview.topPools].sort(
-      (a, b) => (b.reserveInUsd ?? 0) - (a.reserveInUsd ?? 0)
-    );
+    // Select top liquidity pool for deep volume/composition/lock inspection,
+    // preferring organic non-spoof pools over inflated-reserve/low-volume pools
+    const sortedIncludedPools = [...overview.topPools].sort((a, b) => {
+      const aSpoof = assessPoolIntegrity({
+        liquidityUsd: a.reserveInUsd,
+        volume24hUsd: a.volume24hUsd,
+      }).isIlliquidOrSuspectedSpoof
+        ? 1
+        : 0;
+      const bSpoof = assessPoolIntegrity({
+        liquidityUsd: b.reserveInUsd,
+        volume24hUsd: b.volume24hUsd,
+      }).isIlliquidOrSuspectedSpoof
+        ? 1
+        : 0;
+      if (aSpoof !== bSpoof) return aSpoof - bSpoof;
+      return (b.reserveInUsd ?? 0) - (a.reserveInUsd ?? 0);
+    });
     const topPoolCandidate =
       sortedIncludedPools[0]?.poolAddress ??
       stripSolanaPrefix(overview.topPoolIds[0]);
@@ -353,7 +369,7 @@ export async function GET(
         counts: analysis.filter.excludedCounts,
         excludedSupplyPct: analysis.filter.excludedSupplyPct,
         rpcVerification: {
-          rpcEndpoint: getSolanaRpcUrl(),
+          rpcEndpoint: sanitizeSolanaRpcUrlForDisplay(getSolanaRpcUrl()),
           rpcAttempted: onchainClassification.rpcAttempted,
           rpcSucceeded: onchainClassification.rpcSucceeded,
           rpcError: onchainClassification.rpcError,
@@ -371,6 +387,7 @@ export async function GET(
         points: holdersChartData?.points ?? [],
         trajectory: analysis.regime.holderTrajectory,
       },
+      poolIntegrity: analysis.poolIntegrity,
       regime: analysis.regime,
       disclaimer: COSTWALL_HEURISTIC_DISCLAIMER,
       provenance: {

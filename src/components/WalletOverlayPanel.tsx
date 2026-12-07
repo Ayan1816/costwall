@@ -33,6 +33,7 @@ import {
   formatUsdPrice,
   shortenAddress,
 } from "@/lib/format";
+import { CoinGeckoAttribution } from "@/components/CoinGeckoAttribution";
 
 export interface QuickTestWallet {
   address: string;
@@ -1164,14 +1165,10 @@ export function WalletOverlayPanel({
       {/* Subtle Heuristic Disclaimer & Attribution */}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#1D232C] pt-3 text-[11px] leading-relaxed text-[#647082]">
         <p className="max-w-3xl">{COSTWALL_HEURISTIC_DISCLAIMER}</p>
-        <a
-          href="https://www.coingecko.com"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="shrink-0 font-mono text-[10px] text-[#8B95A5] underline decoration-[#28313E] underline-offset-4 transition-colors hover:text-[#F4F1EA]"
-        >
-          Data powered by CoinGecko
-        </a>
+        <CoinGeckoAttribution
+          variant="compact"
+          className="shrink-0 font-mono text-[10px] text-[#8B95A5] underline decoration-[#28313E] underline-offset-4 hover:text-[#F4F1EA]"
+        />
       </div>
     </section>
   );

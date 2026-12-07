@@ -122,6 +122,28 @@ export type RegimeScoreKey =
   | "retailExitLiquidity"
   | "whaleCapitulation";
 
+export interface PoolIntegrityAssessment {
+  isIlliquidOrSuspectedSpoof: boolean;
+  isSuspectedSpoof: boolean;
+  isIlliquid: boolean;
+  reasons: string[];
+  warningLabel: string | null;
+  warningDetail: string | null;
+  liquidityToVolumeRatio: number | null;
+}
+
+export interface SearchRankableRow {
+  symbol: string;
+  name: string;
+  volume24hUsd: number | null;
+  liquidityUsd: number | null;
+  coingeckoCoinId?: string | null;
+  isIlliquidOrSuspectedSpoof?: boolean;
+}
+
+export const MIN_REGIME_PRICED_WHALE_COUNT = 3;
+export const MIN_REGIME_COST_BASIS_COVERAGE_PCT = 5;
+
 export interface RegimeSignalContribution {
   id:
     | "top_traders_exits"
@@ -249,6 +271,7 @@ export interface CostWallAnalysisResult {
   overhangToLiquidityRatio: number | null;
   /** Underwater resistance USD divided by pool liquidity USD (null when pool liquidity <= 0). */
   resistanceToLiquidityRatio: number | null;
+  poolIntegrity: PoolIntegrityAssessment;
   userVsWhales: UserVsWhalesComparison | null;
   regime: MarketRegimeAnalysis;
 }
@@ -947,12 +970,38 @@ export function computeHolderTrajectoryMetrics(
   const holderChangePct =
     startHolders > 0 ? ((endHolders - startHolders) / startHolders) * 100 : null;
 
+  const SEVEN_DAYS_MS = 7 * 86_400_000;
+  const SEVEN_DAY_MAX_DRIFT_MS = 3.5 * 86_400_000;
+
   let recent7dChangePct: number | null = null;
-  if (sorted.length >= 7) {
-    const refPoint = sorted[sorted.length - 7];
-    if (refPoint.holders > 0) {
-      recent7dChangePct = ((endHolders - refPoint.holders) / refPoint.holders) * 100;
+  const latestPoint = sorted[sorted.length - 1];
+  const target7dMs = latestPoint.timestampMs - SEVEN_DAYS_MS;
+
+  let closestRefPoint: HolderChartPoint | null = null;
+  let closestDiffMs = Number.POSITIVE_INFINITY;
+
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const candidate = sorted[i];
+    if (candidate.timestampMs >= latestPoint.timestampMs) continue;
+    const diffMs = Math.abs(candidate.timestampMs - target7dMs);
+    if (
+      diffMs < closestDiffMs ||
+      (diffMs === closestDiffMs &&
+        closestRefPoint !== null &&
+        candidate.timestampMs < closestRefPoint.timestampMs)
+    ) {
+      closestDiffMs = diffMs;
+      closestRefPoint = candidate;
     }
+  }
+
+  if (
+    closestRefPoint !== null &&
+    closestDiffMs <= SEVEN_DAY_MAX_DRIFT_MS &&
+    closestRefPoint.holders > 0
+  ) {
+    recent7dChangePct =
+      ((endHolders - closestRefPoint.holders) / closestRefPoint.holders) * 100;
   }
 
   return {
@@ -978,6 +1027,153 @@ function formatCompactUsd(val: number): string {
   return `${sign}$${abs.toFixed(0)}`;
 }
 
+function formatUnsignedCompactUsd(val: number): string {
+  const abs = Math.max(0, val);
+  if (abs >= 1_000_000_000) return `$${(abs / 1_000_000_000).toFixed(2)}B`;
+  if (abs >= 1_000_000) return `$${(abs / 1_000_000).toFixed(2)}M`;
+  if (abs >= 1_000) return `$${(abs / 1_000).toFixed(1)}K`;
+  if (abs > 0 && abs < 100) return `$${abs.toFixed(2)}`;
+  return `$${abs.toFixed(0)}`;
+}
+
+/**
+ * Deterministic liquidity & volume integrity guard that flags illiquid or
+ * suspected spoof pools (e.g., artificially inflated reserves paired with tiny
+ * 24h DEX volume).
+ */
+export function assessPoolIntegrity(params: {
+  liquidityUsd?: number | null;
+  volume24hUsd?: number | null;
+}): PoolIntegrityAssessment {
+  const liq =
+    params.liquidityUsd !== null &&
+    params.liquidityUsd !== undefined &&
+    Number.isFinite(params.liquidityUsd) &&
+    params.liquidityUsd >= 0
+      ? params.liquidityUsd
+      : null;
+  const vol =
+    params.volume24hUsd !== null &&
+    params.volume24hUsd !== undefined &&
+    Number.isFinite(params.volume24hUsd) &&
+    params.volume24hUsd >= 0
+      ? params.volume24hUsd
+      : null;
+
+  const liquidityToVolumeRatio =
+    liq !== null && vol !== null ? liq / Math.max(vol, 1) : null;
+
+  const reasons: string[] = [];
+  let isSuspectedSpoof = false;
+  let isIlliquid = false;
+
+  if (vol !== null && vol < 1_000) {
+    isIlliquid = true;
+    reasons.push(`24h DEX volume (${formatUnsignedCompactUsd(vol)}) is below $1,000`);
+  }
+
+  if (liq !== null && liq < 1_000) {
+    isIlliquid = true;
+    reasons.push(
+      `Reported pool liquidity (${formatUnsignedCompactUsd(liq)}) is below $1,000`
+    );
+  }
+
+  if (liq !== null && vol !== null && liq > 1_000_000 && vol < 5_000) {
+    isSuspectedSpoof = true;
+    reasons.push(
+      `Reported reserve (${formatUnsignedCompactUsd(liq)}) is severely inflated vs. 24h volume (${formatUnsignedCompactUsd(vol)})`
+    );
+  } else if (
+    liq !== null &&
+    vol !== null &&
+    liq >= 50_000 &&
+    vol < 50_000 &&
+    liq / Math.max(vol, 1) > 1_000
+  ) {
+    isSuspectedSpoof = true;
+    reasons.push(
+      `Reserve-to-volume ratio (${Math.round(liq / Math.max(vol, 1)).toLocaleString("en-US")}×) exceeds 1,000× on low 24h volume (${formatUnsignedCompactUsd(vol)})`
+    );
+  }
+
+  const isIlliquidOrSuspectedSpoof = isSuspectedSpoof || isIlliquid;
+  const warningLabel = isSuspectedSpoof
+    ? "Suspected Spoof Pool"
+    : isIlliquid
+    ? "Illiquid Pool"
+    : null;
+  const warningDetail = reasons.length > 0 ? reasons.join("; ") : null;
+
+  return {
+    isIlliquidOrSuspectedSpoof,
+    isSuspectedSpoof,
+    isIlliquid,
+    reasons,
+    warningLabel,
+    warningDetail,
+    liquidityToVolumeRatio,
+  };
+}
+
+/**
+ * Ranks Solana token search results primarily by real 24h DEX volume
+ * (boosting canonical tokens indexed with a CoinGecko coin ID and exact
+ * symbol matches) while strictly demoting illiquid or suspected spoof pools.
+ */
+export function rankSearchTokenRows<T extends SearchRankableRow>(
+  rows: readonly T[],
+  query?: string
+): T[] {
+  const normalizedQuery = query?.trim().toLowerCase() ?? "";
+
+  const scoreRow = (
+    row: T
+  ): { tier: number; score: number; rawVol: number; hasCg: number } => {
+    const isSpoofOrIlliquid =
+      row.isIlliquidOrSuspectedSpoof !== undefined
+        ? row.isIlliquidOrSuspectedSpoof
+        : assessPoolIntegrity({
+            liquidityUsd: row.liquidityUsd,
+            volume24hUsd: row.volume24hUsd,
+          }).isIlliquidOrSuspectedSpoof;
+
+    const rawVol =
+      row.volume24hUsd !== null &&
+      Number.isFinite(row.volume24hUsd) &&
+      row.volume24hUsd > 0
+        ? row.volume24hUsd
+        : 0;
+    const hasCg =
+      row.coingeckoCoinId && row.coingeckoCoinId.trim().length > 0 ? 1 : 0;
+    const exactSymbol =
+      normalizedQuery.length > 0 &&
+      row.symbol.trim().toLowerCase() === normalizedQuery
+        ? 1
+        : 0;
+
+    const tier = isSpoofOrIlliquid ? 1 : 0;
+    let multiplier = 1;
+    if (hasCg) multiplier *= 3;
+    if (exactSymbol) multiplier *= 1.5;
+
+    const cgBaseline = hasCg && !isSpoofOrIlliquid ? 5_000 : 0;
+    const score = rawVol * multiplier + cgBaseline;
+
+    return { tier, score, rawVol, hasCg };
+  };
+
+  return [...rows].sort((a, b) => {
+    const sa = scoreRow(a);
+    const sb = scoreRow(b);
+    if (sa.tier !== sb.tier) return sa.tier - sb.tier;
+    if (sa.score !== sb.score) return sb.score - sa.score;
+    if (sa.rawVol !== sb.rawVol) return sb.rawVol - sa.rawVol;
+    if (sa.hasCg !== sb.hasCg) return sb.hasCg - sa.hasCg;
+    return (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0);
+  });
+}
+
 export function classifyMarketRegime(params: {
   topTraders?: TokenTraderRecord[];
   holdersChart?: HolderChartPoint[];
@@ -989,9 +1185,17 @@ export function classifyMarketRegime(params: {
   underwaterResistanceSupplyPct: number;
   overhangToLiquidityRatio: number | null;
   pricedWhaleCount: number;
+  costBasisCoveragePct?: number;
+  poolIntegrity?: PoolIntegrityAssessment;
 }): MarketRegimeAnalysis {
   const traderMetrics = computeTopTradersMetrics(params.topTraders);
   const holderTrajectory = computeHolderTrajectoryMetrics(params.holdersChart);
+  const poolIntegrity =
+    params.poolIntegrity ??
+    assessPoolIntegrity({
+      liquidityUsd: params.poolLiquidityUsd,
+      volume24hUsd: params.volume24hUsd,
+    });
 
   const scores = {
     healthyAccumulation: 0,
@@ -1344,17 +1548,65 @@ export function classifyMarketRegime(params: {
   }
 
   const totalSignalCount = signals.length;
+  const zeroNormalizedScores = {
+    healthyAccumulation: 0,
+    retailExitLiquidity: 0,
+    whaleCapitulation: 0,
+  };
+
+  // Integrity gate: illiquid or suspected spoof pools are capped at Insufficient Data
+  if (poolIntegrity.isIlliquidOrSuspectedSpoof) {
+    return {
+      classification: "Insufficient Data",
+      confidence: "INSUFFICIENT_DATA",
+      scores,
+      normalizedScores: zeroNormalizedScores,
+      availableSignalCount,
+      totalSignalCount,
+      signals,
+      traderMetrics,
+      holderTrajectory,
+      summary: `Insufficient Data — ${poolIntegrity.warningLabel ?? "Illiquid or suspected spoof pool"}${
+        poolIntegrity.warningDetail ? ` (${poolIntegrity.warningDetail})` : ""
+      }. Regime classification is suppressed until organic liquidity and volume exist.`,
+      disclaimer: COSTWALL_HEURISTIC_DISCLAIMER,
+    };
+  }
+
+  // Strict cost-basis coverage gate: require at least 3 priced whales and 5% coverage
+  const coveragePct =
+    params.costBasisCoveragePct !== undefined &&
+    Number.isFinite(params.costBasisCoveragePct)
+      ? Math.max(0, params.costBasisCoveragePct)
+      : 0;
+
+  if (
+    params.pricedWhaleCount < MIN_REGIME_PRICED_WHALE_COUNT ||
+    coveragePct < MIN_REGIME_COST_BASIS_COVERAGE_PCT
+  ) {
+    return {
+      classification: "Insufficient Data",
+      confidence: "INSUFFICIENT_DATA",
+      scores,
+      normalizedScores: zeroNormalizedScores,
+      availableSignalCount,
+      totalSignalCount,
+      signals,
+      traderMetrics,
+      holderTrajectory,
+      summary: `Insufficient Data — only ${params.pricedWhaleCount} priced whale${
+        params.pricedWhaleCount === 1 ? "" : "s"
+      } (${coveragePct.toFixed(1)}% cost-basis coverage; minimum ${MIN_REGIME_PRICED_WHALE_COUNT} priced whales and ${MIN_REGIME_COST_BASIS_COVERAGE_PCT}% coverage required for regime classification).`,
+      disclaimer: COSTWALL_HEURISTIC_DISCLAIMER,
+    };
+  }
 
   if (availableSignalCount === 0) {
     return {
       classification: "Insufficient Data",
       confidence: "INSUFFICIENT_DATA",
       scores,
-      normalizedScores: {
-        healthyAccumulation: 0,
-        retailExitLiquidity: 0,
-        whaleCapitulation: 0,
-      },
+      normalizedScores: zeroNormalizedScores,
       availableSignalCount: 0,
       totalSignalCount,
       signals,
@@ -1600,6 +1852,11 @@ export function analyzeCostWall(input: CostWallAnalysisInput): CostWallAnalysisR
     userWalletAddress: input.userWalletAddress,
   });
 
+  const poolIntegrity = assessPoolIntegrity({
+    liquidityUsd: input.poolLiquidityUsd,
+    volume24hUsd: input.volume24hUsd,
+  });
+
   const regime = classifyMarketRegime({
     topTraders: input.topTraders,
     holdersChart: input.holdersChart,
@@ -1611,6 +1868,8 @@ export function analyzeCostWall(input: CostWallAnalysisInput): CostWallAnalysisR
     underwaterResistanceSupplyPct,
     overhangToLiquidityRatio,
     pricedWhaleCount: pricedWhales.length,
+    costBasisCoveragePct,
+    poolIntegrity,
   });
 
   return {
@@ -1647,6 +1906,7 @@ export function analyzeCostWall(input: CostWallAnalysisInput): CostWallAnalysisR
     currentPriceVsWeightedCostBasisPct,
     overhangToLiquidityRatio,
     resistanceToLiquidityRatio,
+    poolIntegrity,
     userVsWhales,
     regime,
   };

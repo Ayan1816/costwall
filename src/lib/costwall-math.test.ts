@@ -6,8 +6,10 @@ import type {
 } from "./coingecko-types";
 import {
   analyzeCostWall,
+  assessPoolIntegrity,
   buildCostWallBuckets,
   classifyMarketRegime,
+  computeHolderTrajectoryMetrics,
   computeUserVsWhales,
   computeWeightedWhaleCostBasis,
   COSTWALL_HEURISTIC_DISCLAIMER,
@@ -15,6 +17,7 @@ import {
   KNOWN_SOLANA_BURN_ADDRESSES,
   KNOWN_SOLANA_CEX_ADDRESSES,
   KNOWN_SOLANA_LP_AUTHORITIES,
+  rankSearchTokenRows,
 } from "./costwall-math";
 
 function makeHolder(overrides: Partial<TokenHolderRecord> & { address: string }): TokenHolderRecord {
@@ -600,6 +603,7 @@ describe("classifyMarketRegime — transparent regime classification", () => {
       holders: [
         makeHolder({ rank: 1, address: "W1", amount: 50_000, percentage: 5.0, averageBuyPriceUsd: 0.92 }),
         makeHolder({ rank: 2, address: "W2", amount: 45_000, percentage: 4.5, averageBuyPriceUsd: 1.05 }),
+        makeHolder({ rank: 3, address: "W3", amount: 40_000, percentage: 4.0, averageBuyPriceUsd: 0.97 }),
       ],
       topTraders: traders,
       holdersChart,
@@ -660,6 +664,7 @@ describe("classifyMarketRegime — transparent regime classification", () => {
       holders: [
         makeHolder({ rank: 1, address: "W1", amount: 1_200_000, percentage: 12.0, averageBuyPriceUsd: 0.15 }),
         makeHolder({ rank: 2, address: "W2", amount: 900_000, percentage: 9.0, averageBuyPriceUsd: 0.22 }),
+        makeHolder({ rank: 3, address: "W3", amount: 500_000, percentage: 5.0, averageBuyPriceUsd: 0.30 }),
       ],
       topTraders: traders,
       holdersChart,
@@ -705,6 +710,7 @@ describe("classifyMarketRegime — transparent regime classification", () => {
       holders: [
         makeHolder({ rank: 1, address: "W1", amount: 1_000_000, percentage: 10.0, averageBuyPriceUsd: 1.2 }),
         makeHolder({ rank: 2, address: "W2", amount: 800_000, percentage: 8.0, averageBuyPriceUsd: 0.95 }),
+        makeHolder({ rank: 3, address: "W3", amount: 600_000, percentage: 6.0, averageBuyPriceUsd: 0.85 }),
       ],
       topTraders: traders,
       holdersChart,
@@ -716,7 +722,7 @@ describe("classifyMarketRegime — transparent regime classification", () => {
 
     expect(analysis.regime.classification).toBe("Whale Capitulation");
     expect(analysis.regime.confidence).toBe("HIGH");
-    expect(analysis.underwaterResistanceSupplyPct).toBeCloseTo(18.0, 6);
+    expect(analysis.underwaterResistanceSupplyPct).toBeCloseTo(24.0, 6);
   });
 
   it("returns Insufficient Data when no live signals are available", () => {
@@ -759,5 +765,205 @@ describe("classifyMarketRegime — transparent regime classification", () => {
     const run1 = analyzeCostWall(input);
     const run2 = analyzeCostWall(input);
     expect(run1).toEqual(run2);
+  });
+
+  it("enforces strict coverage gate: returns Insufficient Data when pricedWhaleCount < 3 (including 0% coverage)", () => {
+    const bullishTraders: TokenTraderRecord[] = [
+      makeTrader({ address: "T1", totalBuyTokenAmount: 100_000, totalSellTokenAmount: 0, tokenBalance: 100_000 }),
+      makeTrader({ address: "T2", totalBuyTokenAmount: 100_000, totalSellTokenAmount: 10_000, tokenBalance: 90_000 }),
+    ];
+    const growingHolders = makeHolderChart([10_000, 11_000, 12_500, 14_000]);
+
+    // 0% priced-whale coverage (e.g., TRUMP / RAY unpriced holders)
+    const zeroCoverage = analyzeCostWall({
+      currentPriceUsd: 5.0,
+      holders: [
+        makeHolder({ rank: 1, address: "U1", amount: 500_000, percentage: 10, averageBuyPriceUsd: null }),
+        makeHolder({ rank: 2, address: "U2", amount: 400_000, percentage: 8, averageBuyPriceUsd: null }),
+        makeHolder({ rank: 3, address: "U3", amount: 300_000, percentage: 6, averageBuyPriceUsd: null }),
+      ],
+      topTraders: bullishTraders,
+      holdersChart: growingHolders,
+      netBuyVolume24hUsd: 250_000,
+      volume24hUsd: 2_000_000,
+      poolLiquidityUsd: 5_000_000,
+      lockedLiquidityPercentage: 95,
+    });
+
+    expect(zeroCoverage.pricedWhales).toHaveLength(0);
+    expect(zeroCoverage.costBasisCoveragePct).toBe(0);
+    expect(zeroCoverage.regime.classification).toBe("Insufficient Data");
+    expect(zeroCoverage.regime.confidence).toBe("INSUFFICIENT_DATA");
+
+    // 2 priced whales (< 3 threshold) even with 100% coverage -> still Insufficient Data
+    const twoWhales = analyzeCostWall({
+      currentPriceUsd: 1.0,
+      holders: [
+        makeHolder({ rank: 1, address: "W1", amount: 100_000, percentage: 5, averageBuyPriceUsd: 0.95 }),
+        makeHolder({ rank: 2, address: "W2", amount: 100_000, percentage: 5, averageBuyPriceUsd: 1.02 }),
+      ],
+      topTraders: bullishTraders,
+      holdersChart: growingHolders,
+      netBuyVolume24hUsd: 120_000,
+      volume24hUsd: 600_000,
+      poolLiquidityUsd: 400_000,
+      lockedLiquidityPercentage: 90,
+    });
+
+    expect(twoWhales.pricedWhales).toHaveLength(2);
+    expect(twoWhales.regime.classification).toBe("Insufficient Data");
+    expect(twoWhales.regime.confidence).toBe("INSUFFICIENT_DATA");
+
+    // 3 priced whales but < 5% cost-basis supply coverage -> Insufficient Data
+    const lowCoverage = analyzeCostWall({
+      currentPriceUsd: 1.0,
+      holders: [
+        makeHolder({ rank: 1, address: "GiantUnpriced", amount: 970_000, percentage: 30, averageBuyPriceUsd: null }),
+        makeHolder({ rank: 2, address: "Tiny1", amount: 10_000, percentage: 0.3, averageBuyPriceUsd: 0.9 }),
+        makeHolder({ rank: 3, address: "Tiny2", amount: 10_000, percentage: 0.3, averageBuyPriceUsd: 0.95 }),
+        makeHolder({ rank: 4, address: "Tiny3", amount: 10_000, percentage: 0.3, averageBuyPriceUsd: 1.05 }),
+      ],
+      topTraders: bullishTraders,
+      holdersChart: growingHolders,
+      netBuyVolume24hUsd: 100_000,
+      volume24hUsd: 500_000,
+      poolLiquidityUsd: 400_000,
+      lockedLiquidityPercentage: 90,
+    });
+
+    expect(lowCoverage.pricedWhales).toHaveLength(3);
+    expect(lowCoverage.costBasisCoveragePct).toBeCloseTo(3.0, 4);
+    expect(lowCoverage.regime.classification).toBe("Insufficient Data");
+    expect(lowCoverage.regime.confidence).toBe("INSUFFICIENT_DATA");
+  });
+});
+
+describe("assessPoolIntegrity & rankSearchTokenRows — spoof/illiquid guard and search ranking", () => {
+  it("flags low-volume spoof pools (e.g. $216.5M reserve / $59.86 vol fake POPCAT) and caps regime at Insufficient Data", () => {
+    const fakePopcat = assessPoolIntegrity({
+      liquidityUsd: 216_500_000,
+      volume24hUsd: 59.86,
+    });
+    expect(fakePopcat.isIlliquidOrSuspectedSpoof).toBe(true);
+    expect(fakePopcat.isSuspectedSpoof).toBe(true);
+    expect(fakePopcat.warningLabel).toBe("Suspected Spoof Pool");
+
+    const illiquidPool = assessPoolIntegrity({
+      liquidityUsd: 18_000,
+      volume24hUsd: 420,
+    });
+    expect(illiquidPool.isIlliquidOrSuspectedSpoof).toBe(true);
+    expect(illiquidPool.isIlliquid).toBe(true);
+    expect(illiquidPool.warningLabel).toBe("Illiquid Pool");
+
+    const distortedRatioPool = assessPoolIntegrity({
+      liquidityUsd: 5_000_000,
+      volume24hUsd: 3_200,
+    });
+    expect(distortedRatioPool.isIlliquidOrSuspectedSpoof).toBe(true);
+    expect(distortedRatioPool.isSuspectedSpoof).toBe(true);
+
+    const realPopcat = assessPoolIntegrity({
+      liquidityUsd: 14_200_000,
+      volume24hUsd: 28_500_000,
+    });
+    expect(realPopcat.isIlliquidOrSuspectedSpoof).toBe(false);
+    expect(realPopcat.warningLabel).toBeNull();
+
+    // Even with 3+ priced whales and bullish signals, suspected spoof pool is capped at Insufficient Data
+    const spoofAnalysis = analyzeCostWall({
+      currentPriceUsd: 0.5,
+      holders: [
+        makeHolder({ rank: 1, address: "W1", amount: 100_000, percentage: 5, averageBuyPriceUsd: 0.48 }),
+        makeHolder({ rank: 2, address: "W2", amount: 100_000, percentage: 5, averageBuyPriceUsd: 0.51 }),
+        makeHolder({ rank: 3, address: "W3", amount: 100_000, percentage: 5, averageBuyPriceUsd: 0.49 }),
+      ],
+      netBuyVolume24hUsd: 59.86,
+      volume24hUsd: 59.86,
+      poolLiquidityUsd: 216_500_000,
+      lockedLiquidityPercentage: 99,
+    });
+
+    expect(spoofAnalysis.poolIntegrity.isIlliquidOrSuspectedSpoof).toBe(true);
+    expect(spoofAnalysis.regime.classification).toBe("Insufficient Data");
+    expect(spoofAnalysis.regime.confidence).toBe("INSUFFICIENT_DATA");
+  });
+
+  it("ranks high-volume CoinGecko-indexed tokens above spoof pools and copycats", () => {
+    const ranked = rankSearchTokenRows(
+      [
+        {
+          symbol: "POPCAT",
+          name: "Fake POPCAT Spoof",
+          liquidityUsd: 216_500_000,
+          volume24hUsd: 59.86,
+          coingeckoCoinId: null,
+        },
+        {
+          symbol: "POPCAT",
+          name: "Popcat Copycat",
+          liquidityUsd: 250_000,
+          volume24hUsd: 180_000,
+          coingeckoCoinId: null,
+        },
+        {
+          symbol: "POPCAT",
+          name: "Popcat",
+          liquidityUsd: 12_400_000,
+          volume24hUsd: 18_900_000,
+          coingeckoCoinId: "popcat",
+        },
+      ],
+      "POPCAT"
+    );
+
+    expect(ranked[0].name).toBe("Popcat");
+    expect(ranked[1].name).toBe("Popcat Copycat");
+    expect(ranked[2].name).toBe("Fake POPCAT Spoof");
+  });
+});
+
+describe("computeHolderTrajectoryMetrics — timestamp-based 7D delta", () => {
+  it("finds the closest snapshot to latestTimestamp - 7 days across gaps and sub-daily intervals", () => {
+    const dayMs = 86_400_000;
+    const baseMs = Date.parse("2026-11-01T00:00:00.000Z");
+
+    // Gapped series: day 0 (1000), day 2 (1200), day 5 (1500), day 9 (1700), day 10 (1800)
+    // Latest is day 10; target 7D timestamp is day 3.
+    // Closest point to day 3 is day 2 (1d diff) vs day 5 (2d diff) -> delta = (1800 - 1200) / 1200 = +50%
+    const gappedPoints: HolderChartPoint[] = [
+      { timestamp: new Date(baseMs + 0 * dayMs).toISOString(), timestampMs: baseMs + 0 * dayMs, holders: 1_000 },
+      { timestamp: new Date(baseMs + 2 * dayMs).toISOString(), timestampMs: baseMs + 2 * dayMs, holders: 1_200 },
+      { timestamp: new Date(baseMs + 5 * dayMs).toISOString(), timestampMs: baseMs + 5 * dayMs, holders: 1_500 },
+      { timestamp: new Date(baseMs + 9 * dayMs).toISOString(), timestampMs: baseMs + 9 * dayMs, holders: 1_700 },
+      { timestamp: new Date(baseMs + 10 * dayMs).toISOString(), timestampMs: baseMs + 10 * dayMs, holders: 1_800 },
+    ];
+
+    const gappedMetrics = computeHolderTrajectoryMetrics(gappedPoints);
+    expect(gappedMetrics.recent7dChangePct).toBeCloseTo(50.0, 6);
+
+    // Sub-daily (6-hour) snapshots over 10 days (41 points):
+    // Array index -7 would be only 36 hours ago, while timestamp lookup finds exact 168h (7d) ago!
+    const sixHourMs = 6 * 3_600_000;
+    const subDailyPoints: HolderChartPoint[] = Array.from({ length: 41 }, (_, i) => {
+      const ts = baseMs + i * sixHourMs;
+      // Day 3 (index 12) = 1000 holders; Day 10 (index 40) = 1250 holders (+25% over 7d)
+      // Index 34 (6 points before end) = 1240 holders (would falsely show +0.8% under array indexing)
+      const holders = i === 12 ? 1_000 : i === 40 ? 1_250 : 1_240;
+      return {
+        timestamp: new Date(ts).toISOString(),
+        timestampMs: ts,
+        holders,
+      };
+    });
+
+    const subDailyMetrics = computeHolderTrajectoryMetrics(subDailyPoints);
+    expect(subDailyMetrics.recent7dChangePct).toBeCloseTo(25.0, 6);
+
+    // Short 3-day span should return null rather than mislabeling a 3-day delta as 7D
+    const shortMetrics = computeHolderTrajectoryMetrics(
+      makeHolderChart([1_000, 1_100, 1_200, 1_300])
+    );
+    expect(shortMetrics.recent7dChangePct).toBeNull();
   });
 });

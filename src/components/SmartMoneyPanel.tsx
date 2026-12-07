@@ -575,7 +575,7 @@ export function SmartMoneyPanel({
           </div>
           <div className="mt-1 font-mono text-xs tabular-nums text-[#8B95A5]">
             {trajectory.dataPoints > 0
-              ? `${trajectory.dataPoints} daily snapshots`
+              ? `${trajectory.dataPoints} tracked snapshots`
               : "Insufficient history"}
           </div>
         </div>
@@ -702,7 +702,7 @@ export function SmartMoneyPanel({
                   </p>
                 </div>
               ) : (
-                <div className="h-[240px] w-full">
+                <div className="h-[240px] w-full min-w-0 overflow-hidden">
                   <ResponsiveContainer
                     width="100%"
                     height={240}
@@ -1116,7 +1116,7 @@ export function SmartMoneyPanel({
       </div>
 
       {/* Bottom Full-Width: Top-50 Smart-Money Traders Table */}
-      <div className="border border-[#1D232C] bg-[#10141B]">
+      <div className="min-w-0 max-w-full border border-[#1D232C] bg-[#10141B]">
         {/* Table Header & Controls */}
         <div className="flex flex-col gap-4 border-b border-[#1D232C] p-5">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
