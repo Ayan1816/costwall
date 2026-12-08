@@ -2,7 +2,7 @@
 
 **Solana Whale Cost-Basis Observatory** — *Built for the CoinGecko × Superteam "Long Tail" Solana Hackathon (Track 1: Analytics, Data & Media)*
 
-> **Live App**: **[https://costwall.vercel.app](https://costwall.vercel.app)** · **[Data powered by CoinGecko](https://www.coingecko.com)** · Live Solana Onchain Telemetry & Solana RPC Verification · Zero Mock Data
+> **Live App**: **[https://costwall.vercel.app](https://costwall.vercel.app)** · **[Data powered by CoinGecko](https://www.coingecko.com)** · Live Solana Onchain Telemetry & Solana RPC Verification · Zero Mock Data · **License**: [Apache-2.0](./LICENSE)
 
 ---
 
@@ -17,6 +17,32 @@ On Solana's long-tail DEX markets, a 50% rally or 40% drawdown means completely 
 - **Your Position vs. the Whales**: Most traders never know whether they bought earlier than the top holders or stepped directly into whale exit liquidity.
 
 CostWall combines **CoinGecko Pro / Analyst Onchain Solana endpoints** with **onchain Solana RPC account verification** inside an editorial data-journalism terminal (Newsreader serif headlines, Inter UI, tabular JetBrains Mono figures) so traders, analysts, and crypto media can inspect real supply structure in seconds.
+
+---
+
+## Live Screenshots
+
+*All screenshots below were captured directly from the live production deployment at [https://costwall.vercel.app](https://costwall.vercel.app) using 100% live CoinGecko Onchain API and Solana RPC telemetry.*
+
+### 1. Long-Tail Overhang Leaderboard (`/`)
+Coverage-gated 10/10 Solana long-tail leaderboard filtering out wrapped majors, stablecoins, LSTs, and spoof/illiquid pools, with live aggregate overhang/resistance totals, sortable columns, and regime filters (`Healthy Accumulation`, `Retail Exit-Liquidity`, `Whale Capitulation`).
+
+![CostWall Long-Tail Overhang Leaderboard](docs/screenshots/01-leaderboard.png)
+
+### 2. Top-40 Whale Cost-Basis Wall (`/token/[address]`)
+Live `CLAUDIA` Token Observatory mapping 34 priced non-LP whales (83.7% cost-basis supply coverage) across 10 price-multiplier buckets—exposing `$4.02M` in profit overhang (`33.83%` of supply) anchored at a `$0.004025` weighted whale cost basis versus `$0.0125` live spot (`+211.8%`).
+
+![CostWall Live Whale Cost-Basis Wall Chart](docs/screenshots/02-cost-basis-wall.png)
+
+### 3. "Where Do YOU Stand vs. the Whales?" Personal Wallet Overlay
+Connect Phantom/Solflare, paste any Solana address, or click a live whale pill for instant supply-weighted percentile benchmarking—here plotting live whale `4GEL…TS8P` (`$0.002460` entry, Rank #13 of 34, cheaper than `60.1%` of whale supply) alongside its real-time Solana RPC SPL balance (`22.3M CLAUDIA`).
+
+![CostWall Personal Wallet Overlay Benchmark](docs/screenshots/03-wallet-overlay.png)
+
+### 4. Smart-Money Exits & 30-Day Holder Trajectory
+Time-scaled 30-day holder expansion (`12,405 → 18,568`, `+49.7%`), primary DEX pool buy/sell order flow (`1H` / `6H` / `24H` cadence bars and locked liquidity telemetry), and top-50 smart-money trader exit ratios (`91.7%` avg exit ratio, `+$4.59M` net realized PnL).
+
+![CostWall Smart-Money Exits and Holder Trajectory](docs/screenshots/04-smart-money-embed.png)
 
 ---
 
@@ -66,15 +92,15 @@ CostWall combines **CoinGecko Pro / Analyst Onchain Solana endpoints** with **on
 - **Live Embeddable `<iframe>` Widget**: Chromeless, self-contained live chart widget served at `/embed/[address]` (`robots: noindex, nofollow`, selectable `420px`, `480px`, or `540px` height presets, live preview, spoof/illiquid alert strip & badge, and copyable HTML snippet).
 - **1-Click 1200×675 X / Twitter Data-Story PNG Card**: Renders a publication-grade 16:9 snapshot (`costwall-<symbol>-card.png`) via `html-to-image` featuring the 10-band Cost-Basis Wall SVG, headline overhang/resistance/basis metrics, regime badge, optional active wallet entry marker & verdict, spoof/illiquid warning badge and `Actual <Quote> Depth` fallback when triggered, CoinGecko Brand Kit logo attribution, and heuristic disclaimer.
 - **Token-Specific OG/Twitter Metadata & Crawlability**:
-  - Cached (`"use cache"`, `cacheLife("minutes")`) `generateMetadata` on `/token/[address]` resolves live token symbol/name via `getTokenInfo` (falling back to `getTokenOverview`) to generate token-specific `<title>` (e.g., `POPCAT Cost-Basis Wall · CostWall`), description, canonical URL, OpenGraph tags, and Twitter `summary_large_image` metadata referencing the dynamic `1200×630` `/opengraph-image` card (`src/app/opengraph-image.tsx`).
+  - Cached (`"use cache"`, `cacheLife("minutes")`) `generateMetadata` on `/token/[address]` resolves live token symbol/name via `getTokenInfo` (falling back to `getTokenOverview`) to generate token-specific `<title>` (e.g., `CLAUDIA Cost-Basis Wall · CostWall`), description, canonical URL, OpenGraph tags, and Twitter `summary_large_image` metadata referencing the dynamic `1200×630` `/opengraph-image` card (`src/app/opengraph-image.tsx`).
   - **`/robots.txt`** (`src/app/robots.ts`) allows `/`, disallows `/api/` and `/embed/`, and points crawlers to `https://costwall.vercel.app/sitemap.xml`.
   - **`/sitemap.xml`** (`src/app/sitemap.ts`) serves a cached (`"use cache"`, `cacheLife("days")`) XML sitemap for `https://costwall.vercel.app`.
 
 ---
 
-## Verified CoinGecko Analyst+ Endpoints, Security & Rate Limiting
+## How CoinGecko API is used
 
-All market, holder, trader, pool, and wallet PnL telemetry is fetched exclusively through `src/lib/coingecko.ts` against **`https://pro-api.coingecko.com/api/v3`** using the **`x-cg-pro-api-key`** header, validated at runtime with **Zod**, and protected by a bounded per-endpoint in-memory TTL cache (30s–120s, max 500 entries), in-flight request deduplication, 12s request timeouts, and automatic retry (up to 2 attempts) with `429 Retry-After` handling (wait capped at 3s).
+All market, holder, trader, pool, and wallet PnL telemetry is fetched exclusively server-side through `src/lib/coingecko.ts` against **`https://pro-api.coingecko.com/api/v3`** using the **`x-cg-pro-api-key`** header. Every upstream response is validated at runtime with **Zod**, cached in a bounded per-endpoint in-memory TTL cache (30s–120s, max 500 entries) with in-flight request deduplication, protected by 12s request timeouts, and retried up to 2 attempts with `429 Retry-After` handling (wait capped at 3s).
 
 | # | CoinGecko Pro / Analyst Endpoint | Server Wrapper (`src/lib/coingecko.ts`) | Cache TTL | What It Powers |
 |---|---|---|---|---|
@@ -88,65 +114,65 @@ All market, holder, trader, pool, and wallet PnL telemetry is fetched exclusivel
 | 8 | `GET /onchain/pools/megafilter?networks=solana&checks=good_gt_score&include=base_token,dex` | `getMegafilterPools` | 120s | Real-time Solana Long-Tail Overhang Leaderboard candidate discovery (up to 3 pages) |
 | 9 | `GET /onchain/search/pools?query={q}&network=solana&include=base_token,dex` | `searchSolanaPools` | 45s | Live symbol and name search across indexed Solana DEX pools |
 
-### Server-Only Security & Best-Effort API Rate Limiting
-- **`import "server-only"` enforcement**: Both `src/lib/coingecko.ts` and `src/lib/api-utils.ts` import `"server-only"` so Next.js immediately fails the build if any client component attempts to bundle them.
-- **Private environment secrets**: `COINGECKO_API_KEY` is read solely from `process.env.COINGECKO_API_KEY` inside server Route Handlers (`src/app/api/**`) and server metadata loaders. It is **never** prefixed with `NEXT_PUBLIC_`, never serialized to client bundles, never logged, and never echoed in API error payloads. Server-side Solana RPC calls also support an optional private `SOLANA_RPC_URL` override whose query strings/credentials are stripped via `sanitizeSolanaRpcUrlForDisplay` before exposing provenance.
-- **Best-effort per-instance API rate limiting (`src/lib/rate-limit.ts`)**: All three API routes (`/api/leaderboard`, `/api/token/[address]`, and `/api/wallet/[address]/overlay`) enforce a bounded in-memory sliding-window limiter (**60 requests/minute per client IP**, capped at 10,000 tracked keys with reverse-proxy IP extraction across `x-forwarded-for`, `x-real-ip`, `cf-connecting-ip`, and `x-vercel-forwarded-for`), returning HTTP `429` (`error: "RATE_LIMITED"`) with `Retry-After`, `X-RateLimit-*`, and `Cache-Control: no-store` headers when exceeded. Because state is held in process memory without an external store, rate limiting is **best-effort per server/serverless instance** rather than globally synchronized across cold starts or horizontally scaled replicas (distributed enforcement would require Redis/Upstash).
-- **Git hygiene**: `.env.example` commits empty secret placeholders; `.gitignore` ignores `.env*` (including `.env.local`) while explicitly allowing `!.env.example`.
-
-### Zero-Mock-Data Guarantee
-- Every chart, leaderboard row, whale position, excluded account, smart-money trader, wallet overlay, and regime score is computed from **100% live CoinGecko Pro API and Solana RPC responses**.
-- CostWall **never** falls back to hardcoded tokens, synthetic candles, or fabricated wallet entries in production routes or UI. If `COINGECKO_API_KEY` is missing (`503`), unauthorized (`502`), rate-limited (`429` with `Retry-After`), or an upstream endpoint returns partial/empty data, the UI renders clean, explicit error or empty states with partial provenance warnings.
-- Deterministic fixtures exist strictly inside automated Vitest unit tests (`src/lib/costwall-math.test.ts`, `src/lib/solana-rpc.test.ts`, and `src/lib/rate-limit.test.ts`).
+### Server-Only API Key Security & Rate Limiting
+- **`import "server-only"` enforcement**: Both `src/lib/coingecko.ts` and `src/lib/api-utils.ts` import `"server-only"` so Next.js fails the build immediately if any client component attempts to import them.
+- **Private environment secrets**: `COINGECKO_API_KEY` is read solely from `process.env.COINGECKO_API_KEY` inside server Route Handlers (`src/app/api/**`) and server metadata loaders. It is **never** prefixed with `NEXT_PUBLIC_`, never serialized to client bundles, never logged, and never echoed in API error payloads.
+- **Best-effort per-instance API rate limiting (`src/lib/rate-limit.ts`)**: All three API routes (`/api/leaderboard`, `/api/token/[address]`, and `/api/wallet/[address]/overlay`) enforce a bounded in-memory sliding-window limiter (**60 requests/minute per client IP**, capped at 10,000 tracked keys with reverse-proxy IP extraction across `x-forwarded-for`, `x-real-ip`, `cf-connecting-ip`, and `x-vercel-forwarded-for`), returning HTTP `429` (`error: "RATE_LIMITED"`) with `Retry-After`, `X-RateLimit-*`, and `Cache-Control: no-store` headers when exceeded. Because state is held in process memory without an external store, rate limiting is **best-effort per server/serverless instance** rather than globally synchronized across cold starts or horizontally scaled replicas.
+- **Zero-Mock-Data Guarantee**: Every chart, leaderboard row, whale position, excluded account, smart-money trader, wallet overlay, and regime score is computed from **100% live CoinGecko Pro API and Solana RPC responses**. CostWall never falls back to hardcoded tokens, synthetic candles, or fabricated wallet entries in production routes or UI; if `COINGECKO_API_KEY` is missing (`503`), unauthorized (`502`), or rate-limited (`429`), the UI renders clean, explicit error or empty states with partial provenance warnings.
 
 ---
 
-## Solana Integration
+## How Solana is used
+
+CostWall pairs CoinGecko's Solana onchain endpoints with direct **Solana mainnet RPC verification** and **Solana Wallet Adapter** integration so non-human protocol vaults never distort whale cost-basis metrics and traders can benchmark their own wallets live:
 
 - **Solana Wallet Adapter (`src/components/WalletProvider.tsx`)**:
   - Integrates `@solana/wallet-adapter-react`, `@solana/wallet-adapter-react-ui`, and `@solana/wallet-adapter-wallets` with **Phantom** (`PhantomWalletAdapter`) and **Solflare** (`SolflareWalletAdapter`), configured against `NEXT_PUBLIC_SOLANA_RPC_URL` (defaulting to `https://api.mainnet-beta.solana.com`).
   - Uses hydration-safe mounting (`useSyncExternalStore`) for `ConnectWalletButton` and custom editorial hairline styling in `src/app/globals.css`.
 - **Onchain Solana RPC Account Verification (`src/lib/solana-rpc.ts`)**:
-  - **Server RPC Precedence & Credential Hygiene**: `getSolanaRpcUrl()` prefers optional server-only `SOLANA_RPC_URL`, then `NEXT_PUBLIC_SOLANA_RPC_URL`, then `https://api.mainnet-beta.solana.com`, and `sanitizeSolanaRpcUrlForDisplay()` strips query parameters and credentials before exposing `rpcEndpoint` in provenance payloads.
-  - **Ed25519 Off-Curve PDA Detection**: Runs `PublicKey.isOnCurve()` on every top-40 holder address to identify off-curve Program Derived Addresses (`OFF_CURVE_PDA`).
+  - **Server RPC Precedence & Credential Hygiene**: `getSolanaRpcUrl()` prefers optional server-only `SOLANA_RPC_URL`, then `NEXT_PUBLIC_SOLANA_RPC_URL`, then `https://api.mainnet-beta.solana.com`, and `sanitizeSolanaRpcUrlForDisplay()` strips query parameters and credentials before exposing `rpcEndpoint` in API provenance payloads.
+  - **Ed25519 Off-Curve PDA Detection**: Runs `PublicKey.isOnCurve()` on every top-40 holder address to detect off-curve Program Derived Addresses (`OFF_CURVE_PDA`).
   - **Batched `getMultipleAccountsInfo` Inspection**: Queries up to 100 accounts per RPC batch (with a strict 2,500 ms default timeout — 2,000 ms during leaderboard batch enrichment — so public RPC latency never stalls API responses) to detect executable programs (`PROGRAM_ACCOUNT`), DEX/AMM pool accounts across 13 major Solana DEX programs (Raydium AMM V4 / CPMM / CLMM, Orca Whirlpool, Meteora DLMM / Dynamic AMM / DAMM v2, Pump.fun, PumpSwap AMM, Phoenix, OpenBook V2, Lifinity V2, Jupiter Perps), and SPL Token / Token-2022 byte-offset `32..64` owner authorities to separate LP vaults (`LP_TOKEN_VAULT`) and PDA vaults (`PDA_TOKEN_VAULT`) from human wallet ATAs (`HUMAN_WALLET_ATA`).
-  - **Transparent Excluded Accounts Ledger**: Every filtered LP pool, program vault, CEX wallet, burn address, or invalid account is preserved in the **Excluded Accounts** tab of `src/components/HolderLedger.tsx` alongside its matched rule, curve status, and owner program.
-  - **Live SPL Token Balance Lookup**: `getWalletSplTokenBalance` calls `getParsedTokenAccountsByOwner` during `/api/wallet/[address]/overlay` to display real-time wallet holdings (and accurately identify transfer/airdrop holders without DEX buy history), falling back to CoinGecko PnL-derived balances if RPC is unavailable.
+  - **Transparent Excluded Accounts Audit Ledger**: Every filtered LP pool, program vault, CEX hot wallet, burn address, or invalid account is preserved in the **Excluded Accounts** tab of `src/components/HolderLedger.tsx` alongside its matched rule, curve status, and owner program.
+  - **Live SPL Token Balance Lookup**: `getWalletSplTokenBalance` queries `getParsedTokenAccountsByOwner` during `/api/wallet/[address]/overlay` to display real-time wallet holdings (and accurately flag transfer/airdrop holders without DEX buy history), falling back cleanly to CoinGecko PnL-derived balances if RPC is unavailable.
 - **Solscan Deep Links**: Direct links (`https://solscan.io/token/...` and `https://solscan.io/account/...`) for tokens, primary pools, top-40 whales, excluded accounts, top-50 traders, and inspected/connected wallets.
 
 ---
 
-## Local Setup, Run & Verification
+## Local Setup, Run & Testing
 
 ### Prerequisites
 - **Node.js 20+** and **npm**
 - A **CoinGecko Pro / Analyst API key** with access to the CoinGecko Onchain Analyst endpoints listed above
 - *(Optional)* A dedicated Solana mainnet RPC URL (e.g., Helius, QuickNode, or Triton) for higher RPC throughput beyond the default public mainnet endpoint
 
-### 1. Install & Configure Environment
+### 1. Clone, Install & Configure Environment (`.env.example`)
 ```bash
+git clone <your-repo-url>
+cd costwall
 npm install
 cp .env.example .env.local
 ```
 
-Edit `.env.local` and configure your keys:
+Populate `.env.local` (`.env.example` commits empty placeholders and `.gitignore` keeps `.env.local` out of version control):
 ```bash
 # Required — server-only CoinGecko Pro / Analyst API key (NEVER prefix with NEXT_PUBLIC_)
 COINGECKO_API_KEY=your_coingecko_pro_api_key_here
 
-# Optional — public Solana RPC endpoint for browser wallet adapter & fallback RPC (defaults to https://api.mainnet-beta.solana.com)
+# Optional — public Solana RPC endpoint for wallet & onchain balance/mint queries
 NEXT_PUBLIC_SOLANA_RPC_URL=https://api.mainnet-beta.solana.com
 
 # Optional — private server-only Solana RPC endpoint (preferred over NEXT_PUBLIC_SOLANA_RPC_URL on the server; credentials stripped from provenance)
 # SOLANA_RPC_URL=https://mainnet.helius-rpc.com/?api-key=your_key_here
 ```
 
-### 2. Development & Production Commands
+### 2. Development, Testing & Production Commands
 ```bash
 # Start local development server (http://localhost:3000)
 npm run dev
 
-# Run Vitest unit test suite (43 passing tests across 3 files: 32 costwall-math + 7 solana-rpc + 4 rate-limit)
+# Run Vitest automated test suite (43 passing tests across 3 test files:
+#   32 costwall-math + 7 solana-rpc + 4 rate-limit)
 npm test
 
 # TypeScript strict type checking
@@ -181,6 +207,14 @@ npm run start
 ## Project Architecture
 
 ```text
+LICENSE                                         # Apache License 2.0 (Copyright 2026 Ayan1816 / CostWall)
+.env.example                                    # Committed environment template (empty secret placeholders)
+docs/
+└── screenshots/
+    ├── 01-leaderboard.png                      # Live 10/10 Long-Tail Overhang Leaderboard capture
+    ├── 02-cost-basis-wall.png                  # Live CLAUDIA Top-40 Cost-Basis Wall chart capture
+    ├── 03-wallet-overlay.png                   # Live "Where Do YOU Stand vs. the Whales?" active overlay capture
+    └── 04-smart-money-embed.png                # Live Smart-Money Exits & 30-Day Holder Trajectory capture
 public/
 └── coingecko-logo.svg                          # CoinGecko Brand Kit dark-background lockup logo
 src/
@@ -222,6 +256,14 @@ src/
     ├── api-types.ts                            # Client-safe API response contract types
     └── format.ts                               # Editorial price, compact USD, percentage, quote symbol & address formatters
 ```
+
+---
+
+## License
+
+Copyright 2026 Ayan1816 / CostWall.
+
+Licensed under the **Apache License, Version 2.0 (`Apache-2.0`)**. See the full license text in [`LICENSE`](./LICENSE).
 
 ---
 
