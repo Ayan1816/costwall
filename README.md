@@ -70,7 +70,7 @@ Time-scaled 30-day holder expansion (`12,405 → 18,568`, `+49.7%`), primary DEX
   - Ranks candidates strictly by: (1) integrity tier — organic pools (`0`) > illiquid non-spoof pools (`1`) > suspected spoof pools (`2`); (2) within suspected spoof pools, higher real 24h volume first, then reserve; (3) within organic/illiquid pools, deeper reported reserve (`reserveInUsd`) first, then higher 24h volume; (4) deterministic ASCII `poolAddress` tie-breaker.
 - **Spoof & Illiquid Quote-Side Depth Guard (`assessPoolIntegrity`)**:
   - Automatically flags low-volume (`< $1,000` 24h volume) or illiquid (`< $1,000` reserve) pools as **`Illiquid Pool`**, and flags severely inflated reserves (`> $1M` reserve with `< $5K` 24h volume, or `>= $50K` reserve with `< $50K` 24h volume and `> 1,000×` reserve-to-volume ratio) or quote-imbalanced pools (`>= $50K` reported reserve paired with `< $1,000` actual quote-side USD reserve on `< $50K` or unavailable 24h volume) as **`Suspected Spoof Pool`**.
-  - Replaces the headline Pool Liquidity readout with **`Actual <Quote> Depth`** (e.g., `Actual SOL Depth` / `Actual USDC Depth` from `quoteTokenLiquidityUsd`, or `Unverified` when absent) while demoting the raw figure to `CoinGecko reported: <reserve>`, suppresses **`Overhang / Liquidity`** to **`N/A` (`Suppressed — spoof reserve`)**, flags valuation as **`UNVERIFIED FDV`**, suppresses heuristic regime scoring to `Insufficient Data`, demotes spoof/illiquid pools in primary pool selection and search ranking, and stamps a prominent **`SUSPECTED SPOOF / ILLIQUID`** badge inside `/embed/[address]` and exported 1200×675 PNG cards.
+  - Replaces the headline Pool Liquidity readout with **`Actual <Quote> Depth`** (e.g., `Actual SOL Depth` / `Actual USDC Depth` from `quoteTokenLiquidityUsd`, or `Unverified` when absent) while demoting the raw figure to `CoinGecko reported: <reserve>`, suppresses **`Overhang / Liquidity`** to **`N/A` (`Suppressed — spoof reserve`)**, suppresses inflated FDV (`Suppressed` / `Suspected spoof / low volume`) and the inflated Cost-Basis Wall chart (rendering a warning box across the token page, `/embed/[address]`, and exported 1200×675 PNG cards while retaining actual quote-side depth and real 24h volume), suppresses heuristic regime scoring to `Insufficient Data`, demotes spoof/illiquid pools in primary pool selection and search ranking, and stamps a prominent **`SUSPECTED SPOOF / ILLIQUID`** badge inside `/embed/[address]` and exported 1200×675 PNG cards.
 - **Transparent 5-Signal Regime Classification & Strict Cost-Basis Coverage Gate**:
   - Classifies each token into **`Healthy Accumulation`**, **`Retail Exit-Liquidity`**, or **`Whale Capitulation`** (or **`Insufficient Data`**) with normalized score shares and explicit `HIGH` / `MEDIUM` / `LOW` confidence.
   - **Strict Coverage Gate**: If `pricedWhaleCount < 3` **OR** `costBasisCoveragePct < 10%`: ALWAYS returns **`Insufficient Data`**. Caps confidence at **`LOW`** when `10% <= coverage < 20%`, **`MEDIUM`** when `20% <= coverage < 35%`, and permits **`HIGH`** ONLY when `coverage >= 35%` **AND** `availableSignalCount >= 4` (with score margin `>= 20`).
@@ -207,7 +207,7 @@ npm run start
 ## Project Architecture
 
 ```text
-LICENSE                                         # Apache License 2.0 (Copyright 2026 Ayan1816 / CostWall)
+LICENSE                                         # Apache License 2.0 (Copyright 2026 Ayan)
 .env.example                                    # Committed environment template (empty secret placeholders)
 docs/
 └── screenshots/
@@ -220,9 +220,11 @@ public/
 src/
 ├── app/
 │   ├── globals.css                             # Tailwind v4 editorial tokens + Wallet Adapter dark hairline styles
+│   ├── icon.svg                                # Custom CostWall obsidian & emerald/amber/coral cost-wall SVG icon
 │   ├── layout.tsx                              # Newsreader / Inter / JetBrains Mono fonts + metadataBase + WalletProvider + AppShell
+│   ├── not-found.tsx                           # Branded dark editorial 404 page linking back to /
 │   ├── page.tsx                                # Home route → LeaderboardObservatory
-│   ├── opengraph-image.tsx                     # Dynamic 1200×630 OpenGraph / Twitter social preview image
+│   ├── opengraph-image.tsx                     # Dynamic 1200×630 editorial typographic OpenGraph / Twitter preview image
 │   ├── robots.ts                               # /robots.txt crawler directives (allows /, disallows /api/ & /embed/)
 │   ├── sitemap.ts                              # /sitemap.xml cached XML sitemap (cacheLife("days"))
 │   ├── token/[address]/page.tsx                # Token Observatory route + cached token-specific generateMetadata (OG/Twitter)
@@ -261,9 +263,11 @@ src/
 
 ## License
 
-Copyright 2026 Ayan1816 / CostWall.
+Copyright 2026 Ayan.
 
 Licensed under the **Apache License, Version 2.0 (`Apache-2.0`)**. See the full license text in [`LICENSE`](./LICENSE).
+
+Note: The CoinGecko logo and brand assets are trademarks of CoinGecko and are not covered by the Apache-2.0 license.
 
 ---
 

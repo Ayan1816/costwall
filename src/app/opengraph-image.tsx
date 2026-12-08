@@ -7,9 +7,6 @@ export const size = {
 };
 export const contentType = "image/png";
 
-const LEFT_WALL_BARS = [44, 72, 118, 92, 60];
-const RIGHT_WALL_BARS = [54, 88, 132, 98, 48];
-
 export default function OpenGraphImage() {
   return new ImageResponse(
     (
@@ -23,7 +20,7 @@ export default function OpenGraphImage() {
           backgroundColor: "#090B0E",
           color: "#F4F1EA",
           borderTop: "6px solid #F59E0B",
-          padding: "46px 56px 38px 56px",
+          padding: "48px 64px 40px 64px",
           fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
         }}
       >
@@ -34,33 +31,15 @@ export default function OpenGraphImage() {
             alignItems: "center",
             justifyContent: "space-between",
             borderBottom: "1px solid #1D232C",
-            paddingBottom: "20px",
+            paddingBottom: "22px",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
-            <div
-              style={{
-                width: "34px",
-                height: "34px",
-                borderRadius: "4px",
-                border: "1px solid #28313E",
-                backgroundColor: "#10141B",
-                display: "flex",
-                alignItems: "flex-end",
-                justifyContent: "center",
-                gap: "3px",
-                padding: "6px 5px",
-              }}
-            >
-              <div style={{ width: "5px", height: "11px", backgroundColor: "#10B981" }} />
-              <div style={{ width: "5px", height: "20px", backgroundColor: "#F59E0B" }} />
-              <div style={{ width: "5px", height: "15px", backgroundColor: "#EF4444" }} />
-            </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
             <span
               style={{
-                fontSize: "30px",
-                fontWeight: 600,
-                letterSpacing: "-0.02em",
+                fontSize: "34px",
+                fontWeight: 700,
+                letterSpacing: "-0.025em",
                 color: "#F4F1EA",
               }}
             >
@@ -69,16 +48,14 @@ export default function OpenGraphImage() {
             <div
               style={{
                 width: "1px",
-                height: "20px",
+                height: "22px",
                 backgroundColor: "#28313E",
-                marginLeft: "4px",
-                marginRight: "4px",
               }}
             />
             <span
               style={{
                 fontSize: "14px",
-                letterSpacing: "0.18em",
+                letterSpacing: "0.2em",
                 textTransform: "uppercase",
                 color: "#8B95A5",
               }}
@@ -95,7 +72,7 @@ export default function OpenGraphImage() {
               border: "1px solid #28313E",
               backgroundColor: "#10141B",
               borderRadius: "4px",
-              padding: "7px 14px",
+              padding: "8px 14px",
               fontSize: "13px",
               letterSpacing: "0.12em",
               textTransform: "uppercase",
@@ -114,239 +91,148 @@ export default function OpenGraphImage() {
           </div>
         </div>
 
-        {/* Center Hero + Schematic Cost-Basis Wall Visual */}
+        {/* Center Editorial Typographic Hero */}
         <div
           style={{
             display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "44px",
+            flexDirection: "column",
+            justifyContent: "center",
             flex: 1,
-            paddingTop: "24px",
-            paddingBottom: "24px",
+            gap: "24px",
+            paddingTop: "20px",
+            paddingBottom: "20px",
           }}
         >
-          {/* Left Copy Column */}
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              width: "560px",
-              gap: "18px",
-            }}
-          >
+          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
             <div
               style={{
-                fontSize: "48px",
+                width: "28px",
+                height: "2px",
+                backgroundColor: "#F59E0B",
+              }}
+            />
+            <span
+              style={{
+                fontSize: "13px",
                 fontWeight: 600,
-                lineHeight: 1.08,
-                letterSpacing: "-0.025em",
-                color: "#F4F1EA",
-                display: "flex",
-                flexDirection: "column",
+                letterSpacing: "0.22em",
+                textTransform: "uppercase",
+                color: "#FBBF24",
               }}
             >
-              <span>Where Solana&apos;s top-40</span>
-              <span>whales actually bought.</span>
-            </div>
-
-            <div
-              style={{
-                fontSize: "20px",
-                lineHeight: 1.45,
-                color: "#8B95A5",
-              }}
-            >
-              Strip LP pools, burn addresses, and CEX vaults to expose in-profit
-              dump overhang, underwater breakeven resistance walls, and personal
-              wallet positioning.
-            </div>
-
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "12px",
-                marginTop: "6px",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  border: "1px solid rgba(16,185,129,0.35)",
-                  backgroundColor: "rgba(16,185,129,0.10)",
-                  padding: "7px 12px",
-                  borderRadius: "4px",
-                  fontSize: "13px",
-                  fontWeight: 600,
-                  color: "#34D399",
-                }}
-              >
-                <span>In-Profit Overhang</span>
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  border: "1px solid rgba(245,158,11,0.4)",
-                  backgroundColor: "rgba(245,158,11,0.10)",
-                  padding: "7px 12px",
-                  borderRadius: "4px",
-                  fontSize: "13px",
-                  fontWeight: 600,
-                  color: "#FBBF24",
-                }}
-              >
-                <span>Wallet Overlay</span>
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  border: "1px solid rgba(239,68,68,0.35)",
-                  backgroundColor: "rgba(239,68,68,0.10)",
-                  padding: "7px 12px",
-                  borderRadius: "4px",
-                  fontSize: "13px",
-                  fontWeight: 600,
-                  color: "#F87171",
-                }}
-              >
-                <span>Underwater Wall</span>
-              </div>
-            </div>
+              Onchain Supply Structure · Zero Mock Data
+            </span>
           </div>
 
-          {/* Right Structural Cost-Basis Wall Panel */}
           <div
             style={{
               display: "flex",
               flexDirection: "column",
-              justifyContent: "space-between",
-              width: "484px",
-              height: "310px",
-              backgroundColor: "#10141B",
-              border: "1px solid #1D232C",
-              borderRadius: "8px",
-              padding: "22px 24px",
+              fontSize: "62px",
+              fontWeight: 600,
+              lineHeight: 1.06,
+              letterSpacing: "-0.03em",
+              color: "#F4F1EA",
+            }}
+          >
+            <span>Where Solana&apos;s top-40</span>
+            <span>whales actually bought.</span>
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              fontSize: "22px",
+              lineHeight: 1.48,
+              color: "#94A3B8",
+              maxWidth: "940px",
+            }}
+          >
+            Strip LP pools, burn addresses, and CEX vaults to map real in-profit
+            dump overhang, underwater breakeven resistance walls, and personal
+            wallet positioning.
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "14px",
+              marginTop: "6px",
             }}
           >
             <div
               style={{
                 display: "flex",
-                justifyContent: "space-between",
                 alignItems: "center",
-                fontSize: "11px",
-                letterSpacing: "0.14em",
-                textTransform: "uppercase",
-              }}
-            >
-              <span style={{ color: "#10B981", fontWeight: 600 }}>
-                Bought Below Spot
-              </span>
-              <span
-                style={{
-                  color: "#F59E0B",
-                  border: "1px solid rgba(245,158,11,0.5)",
-                  backgroundColor: "#151B24",
-                  padding: "3px 10px",
-                  borderRadius: "3px",
-                  fontWeight: 700,
-                }}
-              >
-                SPOT
-              </span>
-              <span style={{ color: "#EF4444", fontWeight: 600 }}>
-                Bought Above Spot
-              </span>
-            </div>
-
-            {/* Schematic Dual-Zone Histogram */}
-            <div
-              style={{
-                display: "flex",
-                alignItems: "flex-end",
-                justifyContent: "space-between",
-                height: "190px",
-                borderBottom: "1px solid #28313E",
-                paddingTop: "12px",
-                paddingBottom: "0px",
-                gap: "8px",
+                gap: "9px",
+                border: "1px solid rgba(16,185,129,0.35)",
+                backgroundColor: "rgba(16,185,129,0.08)",
+                padding: "8px 14px",
+                borderRadius: "4px",
+                fontSize: "14px",
+                fontWeight: 600,
+                color: "#34D399",
               }}
             >
               <div
                 style={{
-                  display: "flex",
-                  alignItems: "flex-end",
-                  gap: "8px",
-                  flex: 1,
-                }}
-              >
-                {LEFT_WALL_BARS.map((h, i) => (
-                  <div
-                    key={`l-${i}`}
-                    style={{
-                      flex: 1,
-                      height: `${h}px`,
-                      backgroundColor: "#10B981",
-                      opacity: 0.78,
-                      borderTop: "3px solid #34D399",
-                      borderTopLeftRadius: "2px",
-                      borderTopRightRadius: "2px",
-                    }}
-                  />
-                ))}
-              </div>
-
-              {/* Vertical Spot Divider */}
-              <div
-                style={{
-                  width: "2px",
-                  height: "178px",
-                  backgroundColor: "#F59E0B",
-                  marginLeft: "4px",
-                  marginRight: "4px",
+                  width: "7px",
+                  height: "7px",
+                  borderRadius: "9999px",
+                  backgroundColor: "#10B981",
                 }}
               />
-
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "flex-end",
-                  gap: "8px",
-                  flex: 1,
-                }}
-              >
-                {RIGHT_WALL_BARS.map((h, i) => (
-                  <div
-                    key={`r-${i}`}
-                    style={{
-                      flex: 1,
-                      height: `${h}px`,
-                      backgroundColor: "#EF4444",
-                      opacity: 0.78,
-                      borderTop: "3px solid #F87171",
-                      borderTopLeftRadius: "2px",
-                      borderTopRightRadius: "2px",
-                    }}
-                  />
-                ))}
-              </div>
+              <span>In-Profit Dump Overhang</span>
             </div>
 
             <div
               style={{
                 display: "flex",
-                justifyContent: "space-between",
-                fontSize: "12px",
-                color: "#8B95A5",
+                alignItems: "center",
+                gap: "9px",
+                border: "1px solid rgba(245,158,11,0.4)",
+                backgroundColor: "rgba(245,158,11,0.08)",
+                padding: "8px 14px",
+                borderRadius: "4px",
+                fontSize: "14px",
+                fontWeight: 600,
+                color: "#FBBF24",
               }}
             >
-              <span>In-Profit Dump Overhang</span>
+              <div
+                style={{
+                  width: "7px",
+                  height: "7px",
+                  borderRadius: "9999px",
+                  backgroundColor: "#F59E0B",
+                }}
+              />
+              <span>Wallet Entry Benchmark</span>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "9px",
+                border: "1px solid rgba(239,68,68,0.35)",
+                backgroundColor: "rgba(239,68,68,0.08)",
+                padding: "8px 14px",
+                borderRadius: "4px",
+                fontSize: "14px",
+                fontWeight: 600,
+                color: "#F87171",
+              }}
+            >
+              <div
+                style={{
+                  width: "7px",
+                  height: "7px",
+                  borderRadius: "9999px",
+                  backgroundColor: "#EF4444",
+                }}
+              />
               <span>Underwater Breakeven Resistance</span>
             </div>
           </div>
@@ -359,8 +245,8 @@ export default function OpenGraphImage() {
             alignItems: "center",
             justifyContent: "space-between",
             borderTop: "1px solid #1D232C",
-            paddingTop: "18px",
-            fontSize: "15px",
+            paddingTop: "20px",
+            fontSize: "16px",
             color: "#8B95A5",
           }}
         >
@@ -370,7 +256,13 @@ export default function OpenGraphImage() {
             </span>
           </div>
 
-          <span style={{ color: "#CBD5E1", letterSpacing: "0.04em" }}>
+          <span
+            style={{
+              color: "#CBD5E1",
+              fontWeight: 500,
+              letterSpacing: "0.04em",
+            }}
+          >
             costwall.vercel.app
           </span>
         </div>

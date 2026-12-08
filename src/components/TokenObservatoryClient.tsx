@@ -613,6 +613,7 @@ export function TokenObservatoryClient({
     : token.priceUsd;
   const poolLiquidityUsd =
     topPool?.reserveInUsd ?? token.totalReserveInUsd ?? null;
+  const volume24hUsd = token.volume24hUsd ?? topPool?.volumeUsd.h24 ?? null;
   const isSpoofOrIlliquid = Boolean(poolIntegrity?.isIlliquidOrSuspectedSpoof);
   const isSuspectedSpoof = Boolean(poolIntegrity?.isSuspectedSpoof);
   const quoteReserveUsd =
@@ -700,6 +701,9 @@ export function TokenObservatoryClient({
                 </h2>
                 <span className="rounded border border-[#28313E] bg-[#090B0E]/80 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#CBD5E1]">
                   Regime Capped: Insufficient Data
+                </span>
+                <span className="rounded border border-[#28313E] bg-[#090B0E]/80 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#CBD5E1]">
+                  FDV &amp; Wall Suppressed
                 </span>
               </div>
               <p className="text-sm leading-relaxed text-[#F4F1EA]/90">
@@ -892,14 +896,16 @@ export function TokenObservatoryClient({
                   : "text-[#8B95A5]"
               }`}
             >
-              {isSpoofOrIlliquid
-                ? token.marketCapUsd !== null
-                  ? "Market Cap / UNVERIFIED FDV"
-                  : "UNVERIFIED FDV"
-                : "Market Cap / FDV"}
+              Market Cap / FDV
             </p>
-            <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#F4F1EA]">
-              {formatCompactUsd(token.marketCapUsd ?? token.fdvUsd)}
+            <p
+              className={`mt-1 font-mono text-xl font-semibold tabular-nums ${
+                isSpoofOrIlliquid ? "text-[#A8B2C1]" : "text-[#F4F1EA]"
+              }`}
+            >
+              {isSpoofOrIlliquid
+                ? "Suppressed"
+                : formatCompactUsd(token.marketCapUsd ?? token.fdvUsd)}
             </p>
             <p
               className={`mt-0.5 font-mono text-xs tabular-nums ${
@@ -911,9 +917,7 @@ export function TokenObservatoryClient({
               }`}
             >
               {isSpoofOrIlliquid
-                ? token.fdvUsd !== null
-                  ? `UNVERIFIED FDV ${formatCompactUsd(token.fdvUsd)} · Low-volume price`
-                  : "UNVERIFIED FDV · Low-volume / distorted pool"
+                ? "Suspected spoof / low volume"
                 : token.marketCapUsd !== null && token.fdvUsd !== null
                 ? `FDV ${formatCompactUsd(token.fdvUsd)}`
                 : token.marketCapUsd !== null
@@ -982,7 +986,7 @@ export function TokenObservatoryClient({
               24h Volume
             </p>
             <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#F4F1EA]">
-              {formatCompactUsd(token.volume24hUsd)}
+              {formatCompactUsd(volume24hUsd)}
             </p>
             <p className="mt-0.5 font-mono text-xs tabular-nums text-[#8B95A5]">
               {topPool?.netBuyVolumeUsd.h24 !== null &&
@@ -1300,11 +1304,13 @@ export function TokenObservatoryClient({
           quoteReserveUsd={quoteReserveUsd}
           quoteSymbol={quoteSymbol}
           reportedReserveUsd={poolLiquidityUsd}
+          volume24hUsd={volume24hUsd}
+          warningDetail={poolIntegrity?.warningDetail ?? null}
           userEntryLine={userEntryLine}
           onSelectBucket={handleSelectBucket}
         />
 
-        {selectedBucket && (
+        {!isSpoofOrIlliquid && selectedBucket && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-4 py-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-2 text-[#F4F1EA]">
               <span className="font-mono uppercase tracking-wider text-[#FBBF24]">

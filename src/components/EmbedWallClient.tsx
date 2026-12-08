@@ -247,6 +247,8 @@ export function EmbedWallClient({ address }: EmbedWallClientProps) {
   const isSuspectedSpoof = Boolean(data.poolIntegrity?.isSuspectedSpoof);
   const poolLiquidityUsd =
     data.topPool?.reserveInUsd ?? data.token.totalReserveInUsd ?? null;
+  const volume24hUsd =
+    data.token.volume24hUsd ?? data.topPool?.volumeUsd.h24 ?? null;
   const quoteReserveUsd =
     data.topPool?.quoteTokenLiquidityUsd ??
     data.poolIntegrity?.quoteReserveUsd ??
@@ -358,50 +360,110 @@ export function EmbedWallClient({ address }: EmbedWallClientProps) {
           </div>
         )}
 
-        {/* Key Overhang vs. Resistance Summary Strip */}
-        <div className="grid grid-cols-3 divide-x divide-[#1D232C] border-b border-[#1D232C] bg-[#0B0E13]">
-          <div className="px-3 py-2">
-            <p className="font-mono text-[10px] uppercase tracking-wider text-[#8B95A5]">
-              In-Profit Overhang
-            </p>
-            <div className="mt-0.5 flex flex-wrap items-baseline gap-1.5">
-              <span className="font-mono text-sm font-semibold tabular-nums text-[#10B981]">
-                {formatCompactUsd(data.costWall.profitOverhangUsd)}
-              </span>
-              <span className="font-mono text-[10px] tabular-nums text-[#8B95A5]">
-                {formatPct(data.costWall.profitOverhangSupplyPct, 1)}
-              </span>
+        {/* Key Summary Strip: Spoof-Safe Telemetry vs. Overhang / Resistance */}
+        {isSpoofOrIlliquid ? (
+          <div className="grid grid-cols-3 divide-x divide-[#1D232C] border-b border-[#1D232C] bg-[#0B0E13]">
+            <div className="px-3 py-2">
+              <p
+                className={`font-mono text-[10px] uppercase tracking-wider ${
+                  isSuspectedSpoof ? "text-[#F87171]" : "text-[#FBBF24]"
+                }`}
+              >
+                FDV
+              </p>
+              <div className="mt-0.5 flex flex-col">
+                <span className="font-mono text-sm font-semibold tabular-nums text-[#A8B2C1]">
+                  Suppressed
+                </span>
+                <span className="truncate font-mono text-[9.5px] text-[#8B95A5]">
+                  Suspected spoof / low volume
+                </span>
+              </div>
             </div>
-          </div>
 
-          <div className="px-3 py-2">
-            <p className="font-mono text-[10px] uppercase tracking-wider text-[#8B95A5]">
-              Underwater Wall
-            </p>
-            <div className="mt-0.5 flex flex-wrap items-baseline gap-1.5">
-              <span className="font-mono text-sm font-semibold tabular-nums text-[#EF4444]">
-                {formatCompactUsd(data.costWall.underwaterResistanceUsd)}
-              </span>
-              <span className="font-mono text-[10px] tabular-nums text-[#8B95A5]">
-                {formatPct(data.costWall.underwaterResistanceSupplyPct, 1)}
-              </span>
+            <div className="px-3 py-2">
+              <p
+                className={`font-mono text-[10px] uppercase tracking-wider ${
+                  isSuspectedSpoof ? "text-[#F87171]" : "text-[#FBBF24]"
+                }`}
+              >
+                Actual {quoteSymbol} Depth
+              </p>
+              <div className="mt-0.5 flex flex-col">
+                <span
+                  className={`font-mono text-sm font-semibold tabular-nums ${
+                    isSuspectedSpoof ? "text-[#FCA5A5]" : "text-[#FDE68A]"
+                  }`}
+                >
+                  {quoteReserveUsd !== null
+                    ? formatCompactUsd(quoteReserveUsd)
+                    : "Unverified"}
+                </span>
+                <span className="truncate font-mono text-[9.5px] tabular-nums text-[#8B95A5]">
+                  CG reported: {formatCompactUsd(poolLiquidityUsd)}
+                </span>
+              </div>
             </div>
-          </div>
 
-          <div className="px-3 py-2">
-            <p className="font-mono text-[10px] uppercase tracking-wider text-[#8B95A5]">
-              Whale Cost Basis
-            </p>
-            <div className="mt-0.5 flex flex-wrap items-baseline gap-1.5">
-              <span className="font-mono text-sm font-semibold tabular-nums text-[#F4F1EA]">
-                {formatUsdPrice(data.costWall.weightedWhaleCostBasisUsd)}
-              </span>
-              <span className="font-mono text-[10px] tabular-nums text-[#8B95A5]">
-                {formatPct(data.costWall.costBasisCoveragePct, 0)} cov
-              </span>
+            <div className="px-3 py-2">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-[#8B95A5]">
+                24h Volume
+              </p>
+              <div className="mt-0.5 flex flex-col">
+                <span className="font-mono text-sm font-semibold tabular-nums text-[#F4F1EA]">
+                  {formatCompactUsd(volume24hUsd)}
+                </span>
+                <span className="truncate font-mono text-[9.5px] text-[#8B95A5]">
+                  Real DEX turnover
+                </span>
+              </div>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="grid grid-cols-3 divide-x divide-[#1D232C] border-b border-[#1D232C] bg-[#0B0E13]">
+            <div className="px-3 py-2">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-[#8B95A5]">
+                In-Profit Overhang
+              </p>
+              <div className="mt-0.5 flex flex-wrap items-baseline gap-1.5">
+                <span className="font-mono text-sm font-semibold tabular-nums text-[#10B981]">
+                  {formatCompactUsd(data.costWall.profitOverhangUsd)}
+                </span>
+                <span className="font-mono text-[10px] tabular-nums text-[#8B95A5]">
+                  {formatPct(data.costWall.profitOverhangSupplyPct, 1)}
+                </span>
+              </div>
+            </div>
+
+            <div className="px-3 py-2">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-[#8B95A5]">
+                Underwater Wall
+              </p>
+              <div className="mt-0.5 flex flex-wrap items-baseline gap-1.5">
+                <span className="font-mono text-sm font-semibold tabular-nums text-[#EF4444]">
+                  {formatCompactUsd(data.costWall.underwaterResistanceUsd)}
+                </span>
+                <span className="font-mono text-[10px] tabular-nums text-[#8B95A5]">
+                  {formatPct(data.costWall.underwaterResistanceSupplyPct, 1)}
+                </span>
+              </div>
+            </div>
+
+            <div className="px-3 py-2">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-[#8B95A5]">
+                Whale Cost Basis
+              </p>
+              <div className="mt-0.5 flex flex-wrap items-baseline gap-1.5">
+                <span className="font-mono text-sm font-semibold tabular-nums text-[#F4F1EA]">
+                  {formatUsdPrice(data.costWall.weightedWhaleCostBasisUsd)}
+                </span>
+                <span className="font-mono text-[10px] tabular-nums text-[#8B95A5]">
+                  {formatPct(data.costWall.costBasisCoveragePct, 0)} cov
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Live Compact Cost-Basis Wall Chart */}
         <div className="flex-1 px-2.5 py-2 sm:px-3.5 sm:py-2.5">
@@ -422,6 +484,8 @@ export function EmbedWallClient({ address }: EmbedWallClientProps) {
             quoteReserveUsd={quoteReserveUsd}
             quoteSymbol={quoteSymbol}
             reportedReserveUsd={poolLiquidityUsd}
+            volume24hUsd={volume24hUsd}
+            warningDetail={data.poolIntegrity?.warningDetail ?? null}
             compact
           />
         </div>

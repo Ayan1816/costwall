@@ -501,10 +501,16 @@ export function EmbedStudioModal({
     };
   }, []);
 
+  const isSpoofOrIlliquid = Boolean(
+    data.poolIntegrity?.isIlliquidOrSuspectedSpoof
+  );
+  const isSuspectedSpoof = Boolean(data.poolIntegrity?.isSuspectedSpoof);
+
   const hasUsableOverlay = Boolean(
     activeOverlay && activeOverlay.found && activeOverlay.hasCostBasis && activeOverlay.entryLine
   );
-  const showOverlayInCard = hasUsableOverlay && includeOverlayInCard;
+  const showOverlayInCard =
+    !isSpoofOrIlliquid && hasUsableOverlay && includeOverlayInCard;
 
   const scale = useMemo(() => {
     const safeWidth = Math.max(260, previewWidth);
@@ -593,12 +599,10 @@ export function EmbedStudioModal({
   if (!open) return null;
 
   const regimeStyle = REGIME_STYLES[data.regime.classification];
-  const isSpoofOrIlliquid = Boolean(
-    data.poolIntegrity?.isIlliquidOrSuspectedSpoof
-  );
-  const isSuspectedSpoof = Boolean(data.poolIntegrity?.isSuspectedSpoof);
   const poolLiquidityUsd =
     data.topPool?.reserveInUsd ?? data.token.totalReserveInUsd ?? null;
+  const volume24hUsd =
+    data.token.volume24hUsd ?? data.topPool?.volumeUsd.h24 ?? null;
   const quoteReserveUsd =
     data.topPool?.quoteTokenLiquidityUsd ??
     data.poolIntegrity?.quoteReserveUsd ??
@@ -850,10 +854,7 @@ export function EmbedStudioModal({
                                       : "#FBBF24",
                                   }}
                                 >
-                                  UNVERIFIED FDV{" "}
-                                  {formatCompactUsd(
-                                    data.token.fdvUsd ?? data.token.marketCapUsd
-                                  )}
+                                  FDV: Suppressed · Suspected spoof / low volume
                                 </span>
                               ) : (
                                 data.token.marketCapUsd !== null && (
@@ -900,155 +901,297 @@ export function EmbedStudioModal({
                         </div>
                       </div>
 
-                      {/* Crisp SVG Cost-Basis Wall Mini Visualization */}
+                      {/* Crisp SVG Cost-Basis Wall Mini Visualization (Suppressed on Spoof / Illiquid Pools) */}
                       <div
                         className="mt-3.5 rounded-lg border px-4 py-2"
                         style={{
                           backgroundColor: "#10141B",
-                          borderColor: "#1D232C",
+                          borderColor: isSpoofOrIlliquid
+                            ? isSuspectedSpoof
+                              ? "rgba(239, 68, 68, 0.45)"
+                              : "rgba(245, 158, 11, 0.45)"
+                            : "#1D232C",
                         }}
                       >
-                        <CardMiniWallSvg
-                          buckets={data.costWall.buckets}
-                          currentPriceUsd={spotPriceUsd}
-                          userEntryPriceUsd={
-                            showOverlayInCard && activeOverlay?.entryLine
-                              ? activeOverlay.entryLine.priceUsd
-                              : null
-                          }
-                        />
+                        {isSpoofOrIlliquid ? (
+                          <div
+                            className="flex h-[178px] w-full flex-col items-center justify-center rounded-md border border-dashed px-8 text-center"
+                            style={{
+                              backgroundColor: isSuspectedSpoof
+                                ? "rgba(239, 68, 68, 0.06)"
+                                : "rgba(245, 158, 11, 0.06)",
+                              borderColor: isSuspectedSpoof
+                                ? "rgba(239, 68, 68, 0.5)"
+                                : "rgba(245, 158, 11, 0.5)",
+                            }}
+                          >
+                            <div
+                              className="flex h-10 w-10 items-center justify-center rounded-md border"
+                              style={{
+                                backgroundColor: isSuspectedSpoof
+                                  ? "rgba(239, 68, 68, 0.14)"
+                                  : "rgba(245, 158, 11, 0.14)",
+                                borderColor: isSuspectedSpoof
+                                  ? "rgba(239, 68, 68, 0.5)"
+                                  : "rgba(245, 158, 11, 0.5)",
+                                color: isSuspectedSpoof ? "#F87171" : "#FBBF24",
+                              }}
+                            >
+                              <svg
+                                width="20"
+                                height="20"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                                <line x1="12" y1="9" x2="12" y2="13" />
+                                <line x1="12" y1="17" x2="12.01" y2="17" />
+                              </svg>
+                            </div>
+                            <p className="mt-2.5 font-serif text-[20px] font-semibold text-[#F4F1EA]">
+                              Cost-Basis Wall Suppressed — Suspected Spoof / Illiquid Pricing
+                            </p>
+                            <p className="mt-1 max-w-[780px] font-sans text-[12.5px] leading-relaxed text-[#CBD5E1]">
+                              Top-40 whale cost-basis bands and inflated USD overhang / FDV figures are suppressed because this pool exhibits suspected spoofed reserves or minimal real trading volume.
+                            </p>
+                            {data.poolIntegrity?.warningDetail && (
+                              <p
+                                className="mt-1.5 font-mono text-[11px]"
+                                style={{
+                                  color: isSuspectedSpoof ? "#FCA5A5" : "#FDE68A",
+                                }}
+                              >
+                                {data.poolIntegrity.warningDetail}
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <CardMiniWallSvg
+                            buckets={data.costWall.buckets}
+                            currentPriceUsd={spotPriceUsd}
+                            userEntryPriceUsd={
+                              showOverlayInCard && activeOverlay?.entryLine
+                                ? activeOverlay.entryLine.priceUsd
+                                : null
+                            }
+                          />
+                        )}
                       </div>
 
                       {/* 4 Headline Metric Cells */}
-                      <div className="mt-3 grid grid-cols-4 gap-3">
-                        <div
-                          className="rounded-lg border px-3.5 py-2.5"
-                          style={{
-                            backgroundColor: "#10141B",
-                            borderColor: "#1D232C",
-                          }}
-                        >
-                          <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8B95A5]">
-                            In-Profit Overhang
-                          </div>
+                      {isSpoofOrIlliquid ? (
+                        <div className="mt-3 grid grid-cols-4 gap-3">
                           <div
-                            className="mt-1 font-mono text-[20px] font-semibold tabular-nums"
-                            style={{ color: "#10B981" }}
-                          >
-                            {formatCompactUsd(data.costWall.profitOverhangUsd)}
-                          </div>
-                          <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[#8B95A5]">
-                            {formatPct(data.costWall.profitOverhangSupplyPct, 2)} supply ·{" "}
-                            {data.costWall.inProfitWhaleCount} whales
-                          </div>
-                        </div>
-
-                        <div
-                          className="rounded-lg border px-3.5 py-2.5"
-                          style={{
-                            backgroundColor: "#10141B",
-                            borderColor: "#1D232C",
-                          }}
-                        >
-                          <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8B95A5]">
-                            Underwater Wall
-                          </div>
-                          <div
-                            className="mt-1 font-mono text-[20px] font-semibold tabular-nums"
-                            style={{ color: "#EF4444" }}
-                          >
-                            {formatCompactUsd(data.costWall.underwaterResistanceUsd)}
-                          </div>
-                          <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[#8B95A5]">
-                            {formatPct(
-                              data.costWall.underwaterResistanceSupplyPct,
-                              2
-                            )}{" "}
-                            supply · {data.costWall.underwaterWhaleCount} whales
-                          </div>
-                        </div>
-
-                        <div
-                          className="rounded-lg border px-3.5 py-2.5"
-                          style={{
-                            backgroundColor: "#10141B",
-                            borderColor: "#1D232C",
-                          }}
-                        >
-                          <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8B95A5]">
-                            Weighted Whale Basis
-                          </div>
-                          <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums text-[#F4F1EA]">
-                            {formatUsdPrice(data.costWall.weightedWhaleCostBasisUsd)}
-                          </div>
-                          <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[#8B95A5]">
-                            Spot vs. basis{" "}
-                            {formatSignedPct(
-                              data.costWall.currentPriceVsWeightedCostBasisPct,
-                              1
-                            )}
-                          </div>
-                        </div>
-
-                        <div
-                          className="rounded-lg border px-3.5 py-2.5"
-                          style={{
-                            backgroundColor: isSpoofOrIlliquid
-                              ? isSuspectedSpoof
+                            className="rounded-lg border px-3.5 py-2.5"
+                            style={{
+                              backgroundColor: isSuspectedSpoof
                                 ? "rgba(239, 68, 68, 0.08)"
-                                : "rgba(245, 158, 11, 0.08)"
-                              : "#10141B",
-                            borderColor: isSpoofOrIlliquid
-                              ? isSuspectedSpoof
+                                : "rgba(245, 158, 11, 0.08)",
+                              borderColor: isSuspectedSpoof
                                 ? "rgba(239, 68, 68, 0.45)"
-                                : "rgba(245, 158, 11, 0.45)"
-                              : "#1D232C",
-                          }}
-                        >
-                          <div
-                            className="font-mono text-[10px] uppercase tracking-[0.14em]"
-                            style={{
-                              color: isSpoofOrIlliquid
-                                ? isSuspectedSpoof
-                                  ? "#F87171"
-                                  : "#FBBF24"
-                                : "#8B95A5",
+                                : "rgba(245, 158, 11, 0.45)",
                             }}
                           >
-                            {isSpoofOrIlliquid
-                              ? `Actual ${quoteSymbol} Depth`
-                              : "Overhang / Liquidity"}
+                            <div
+                              className="font-mono text-[10px] uppercase tracking-[0.14em]"
+                              style={{
+                                color: isSuspectedSpoof ? "#F87171" : "#FBBF24",
+                              }}
+                            >
+                              Market Cap / FDV
+                            </div>
+                            <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums text-[#A8B2C1]">
+                              Suppressed
+                            </div>
+                            <div
+                              className="mt-0.5 truncate font-mono text-[11px]"
+                              style={{
+                                color: isSuspectedSpoof ? "#F87171" : "#FBBF24",
+                              }}
+                            >
+                              Suspected spoof / low volume
+                            </div>
                           </div>
+
                           <div
-                            className="mt-1 font-mono text-[20px] font-semibold tabular-nums"
+                            className="rounded-lg border px-3.5 py-2.5"
                             style={{
-                              color: isSpoofOrIlliquid
-                                ? isSuspectedSpoof
-                                  ? "#FCA5A5"
-                                  : "#FDE68A"
-                                : "#F59E0B",
+                              backgroundColor: isSuspectedSpoof
+                                ? "rgba(239, 68, 68, 0.08)"
+                                : "rgba(245, 158, 11, 0.08)",
+                              borderColor: isSuspectedSpoof
+                                ? "rgba(239, 68, 68, 0.45)"
+                                : "rgba(245, 158, 11, 0.45)",
                             }}
                           >
-                            {isSpoofOrIlliquid
-                              ? quoteReserveUsd !== null
+                            <div
+                              className="font-mono text-[10px] uppercase tracking-[0.14em]"
+                              style={{
+                                color: isSuspectedSpoof ? "#F87171" : "#FBBF24",
+                              }}
+                            >
+                              Cost-Basis Wall
+                            </div>
+                            <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums text-[#A8B2C1]">
+                              Suppressed
+                            </div>
+                            <div className="mt-0.5 truncate font-mono text-[11px] text-[#8B95A5]">
+                              Overhang / Liq: N/A
+                            </div>
+                          </div>
+
+                          <div
+                            className="rounded-lg border px-3.5 py-2.5"
+                            style={{
+                              backgroundColor: isSuspectedSpoof
+                                ? "rgba(239, 68, 68, 0.08)"
+                                : "rgba(245, 158, 11, 0.08)",
+                              borderColor: isSuspectedSpoof
+                                ? "rgba(239, 68, 68, 0.45)"
+                                : "rgba(245, 158, 11, 0.45)",
+                            }}
+                          >
+                            <div
+                              className="font-mono text-[10px] uppercase tracking-[0.14em]"
+                              style={{
+                                color: isSuspectedSpoof ? "#F87171" : "#FBBF24",
+                              }}
+                            >
+                              Actual {quoteSymbol} Depth
+                            </div>
+                            <div
+                              className="mt-1 font-mono text-[20px] font-semibold tabular-nums"
+                              style={{
+                                color: isSuspectedSpoof ? "#FCA5A5" : "#FDE68A",
+                              }}
+                            >
+                              {quoteReserveUsd !== null
                                 ? formatCompactUsd(quoteReserveUsd)
-                                : "N/A"
-                              : data.costWall.overhangToLiquidityRatio !== null
-                              ? `${data.costWall.overhangToLiquidityRatio.toFixed(2)}×`
-                              : "—"}
+                                : "Unverified"}
+                            </div>
+                            <div className="mt-0.5 truncate font-mono text-[11px] tabular-nums text-[#8B95A5]">
+                              CG reported {formatCompactUsd(poolLiquidityUsd)}
+                            </div>
                           </div>
+
                           <div
-                            className="mt-0.5 truncate font-mono text-[11px] tabular-nums"
+                            className="rounded-lg border px-3.5 py-2.5"
                             style={{
-                              color: "#8B95A5",
+                              backgroundColor: "#10141B",
+                              borderColor: "#1D232C",
                             }}
                           >
-                            {isSpoofOrIlliquid
-                              ? `CG reported ${formatCompactUsd(poolLiquidityUsd)} · Ratio N/A`
-                              : `Pool Liq ${formatCompactUsd(poolLiquidityUsd)}`}
+                            <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8B95A5]">
+                              Real 24h Volume
+                            </div>
+                            <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums text-[#F4F1EA]">
+                              {formatCompactUsd(volume24hUsd)}
+                            </div>
+                            <div className="mt-0.5 truncate font-mono text-[11px] text-[#8B95A5]">
+                              Observed DEX spot turnover
+                            </div>
                           </div>
                         </div>
-                      </div>
+                      ) : (
+                        <div className="mt-3 grid grid-cols-4 gap-3">
+                          <div
+                            className="rounded-lg border px-3.5 py-2.5"
+                            style={{
+                              backgroundColor: "#10141B",
+                              borderColor: "#1D232C",
+                            }}
+                          >
+                            <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8B95A5]">
+                              In-Profit Overhang
+                            </div>
+                            <div
+                              className="mt-1 font-mono text-[20px] font-semibold tabular-nums"
+                              style={{ color: "#10B981" }}
+                            >
+                              {formatCompactUsd(data.costWall.profitOverhangUsd)}
+                            </div>
+                            <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[#8B95A5]">
+                              {formatPct(data.costWall.profitOverhangSupplyPct, 2)} supply ·{" "}
+                              {data.costWall.inProfitWhaleCount} whales
+                            </div>
+                          </div>
+
+                          <div
+                            className="rounded-lg border px-3.5 py-2.5"
+                            style={{
+                              backgroundColor: "#10141B",
+                              borderColor: "#1D232C",
+                            }}
+                          >
+                            <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8B95A5]">
+                              Underwater Wall
+                            </div>
+                            <div
+                              className="mt-1 font-mono text-[20px] font-semibold tabular-nums"
+                              style={{ color: "#EF4444" }}
+                            >
+                              {formatCompactUsd(data.costWall.underwaterResistanceUsd)}
+                            </div>
+                            <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[#8B95A5]">
+                              {formatPct(
+                                data.costWall.underwaterResistanceSupplyPct,
+                                2
+                              )}{" "}
+                              supply · {data.costWall.underwaterWhaleCount} whales
+                            </div>
+                          </div>
+
+                          <div
+                            className="rounded-lg border px-3.5 py-2.5"
+                            style={{
+                              backgroundColor: "#10141B",
+                              borderColor: "#1D232C",
+                            }}
+                          >
+                            <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8B95A5]">
+                              Weighted Whale Basis
+                            </div>
+                            <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums text-[#F4F1EA]">
+                              {formatUsdPrice(data.costWall.weightedWhaleCostBasisUsd)}
+                            </div>
+                            <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[#8B95A5]">
+                              Spot vs. basis{" "}
+                              {formatSignedPct(
+                                data.costWall.currentPriceVsWeightedCostBasisPct,
+                                1
+                              )}
+                            </div>
+                          </div>
+
+                          <div
+                            className="rounded-lg border px-3.5 py-2.5"
+                            style={{
+                              backgroundColor: "#10141B",
+                              borderColor: "#1D232C",
+                            }}
+                          >
+                            <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8B95A5]">
+                              Overhang / Liquidity
+                            </div>
+                            <div
+                              className="mt-1 font-mono text-[20px] font-semibold tabular-nums"
+                              style={{ color: "#F59E0B" }}
+                            >
+                              {data.costWall.overhangToLiquidityRatio !== null
+                                ? `${data.costWall.overhangToLiquidityRatio.toFixed(2)}×`
+                                : "—"}
+                            </div>
+                            <div className="mt-0.5 truncate font-mono text-[11px] tabular-nums text-[#8B95A5]">
+                              Pool Liq {formatCompactUsd(poolLiquidityUsd)}
+                            </div>
+                          </div>
+                        </div>
+                      )}
 
                       {/* Wallet Verdict Quote (if active) or Regime Takeaway */}
                       <div
@@ -1103,7 +1246,7 @@ export function EmbedStudioModal({
                   <span className="font-mono text-xs text-[#8B95A5]">
                     Canvas: <strong className="text-[#F4F1EA]">1200 × 675 px</strong> (16:9 X Card)
                   </span>
-                  {hasUsableOverlay && (
+                  {hasUsableOverlay && !isSpoofOrIlliquid && (
                     <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-[#28313E] bg-[#151B24] px-3 py-1 text-xs text-[#F4F1EA]">
                       <input
                         type="checkbox"

@@ -35,6 +35,8 @@ export interface CostBasisWallChartProps {
   quoteReserveUsd?: number | null;
   quoteSymbol?: string | null;
   reportedReserveUsd?: number | null;
+  volume24hUsd?: number | null;
+  warningDetail?: string | null;
   userEntryLine?: {
     priceUsd: number;
     walletAddress?: string;
@@ -218,6 +220,8 @@ export function CostBasisWallChart({
   quoteReserveUsd = null,
   quoteSymbol = null,
   reportedReserveUsd = null,
+  volume24hUsd = null,
+  warningDetail = null,
   userEntryLine,
   compact = false,
   onSelectBucket,
@@ -426,6 +430,166 @@ export function CostBasisWallChart({
     }
     return ((userEntryLine.priceUsd - currentPriceUsd) / currentPriceUsd) * 100;
   }, [currentPriceUsd, userEntryLine]);
+
+  // Strict suppression when pool is suspected spoofed or illiquid
+  if (isIlliquidOrSuspectedSpoof) {
+    const accentBorder = isSuspectedSpoof
+      ? "border-[#EF4444]/45 bg-[#EF4444]/[0.06]"
+      : "border-[#F59E0B]/45 bg-[#F59E0B]/[0.06]";
+    const accentBadge = isSuspectedSpoof
+      ? "border-[#EF4444]/55 bg-[#EF4444]/15 text-[#F87171]"
+      : "border-[#F59E0B]/55 bg-[#F59E0B]/15 text-[#FBBF24]";
+    const accentIconBox = isSuspectedSpoof
+      ? "border-[#EF4444]/45 bg-[#EF4444]/12 text-[#F87171]"
+      : "border-[#F59E0B]/45 bg-[#F59E0B]/12 text-[#FBBF24]";
+    const accentText = isSuspectedSpoof ? "text-[#FCA5A5]" : "text-[#FDE68A]";
+
+    return (
+      <section
+        className={`rounded-sm border border-[#1D232C] bg-[#10141B] ${
+          compact ? "p-3.5" : "p-5 sm:p-6"
+        }`}
+        aria-label={`${tokenSymbol} Cost-Basis Wall Suppressed`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#1D232C] pb-3">
+          <div>
+            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8B95A5]">
+              Onchain Cost-Basis Distribution
+            </p>
+            {!compact && (
+              <h2 className="mt-1 font-serif text-2xl font-medium tracking-tight text-[#F4F1EA]">
+                {tokenSymbol} Whale Cost-Basis Wall
+              </h2>
+            )}
+          </div>
+          <span
+            role="status"
+            className={`inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.12em] ${accentBadge}`}
+          >
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            Wall Suppressed ·{" "}
+            {isSuspectedSpoof ? "Suspected Spoof" : "Illiquid Pool"}
+          </span>
+        </div>
+
+        <div
+          role="alert"
+          className={`rounded-sm border border-dashed ${accentBorder} ${
+            compact ? "mt-3 px-4 py-4" : "mt-5 px-6 py-8 sm:py-10"
+          }`}
+        >
+          <div
+            className={`flex flex-col items-center text-center ${
+              compact ? "gap-2" : "gap-3.5"
+            }`}
+          >
+            <div
+              className={`flex items-center justify-center rounded-sm border ${accentIconBox} ${
+                compact ? "h-8 w-8" : "h-11 w-11"
+              }`}
+            >
+              <AlertTriangle className={compact ? "h-4 w-4" : "h-5 w-5"} />
+            </div>
+
+            <div className="space-y-1.5">
+              <h3
+                className={`font-serif font-medium text-[#F4F1EA] ${
+                  compact ? "text-base" : "text-xl"
+                }`}
+              >
+                Cost-Basis Wall Suppressed — Suspected Spoof / Illiquid Pricing
+              </h3>
+              <p
+                className={`mx-auto max-w-2xl leading-relaxed text-[#CBD5E1] ${
+                  compact ? "text-[11px]" : "text-xs sm:text-sm"
+                }`}
+              >
+                The whale cost-basis wall chart and inflated USD overhang
+                valuations for{" "}
+                <span className="font-mono text-[#F4F1EA]">{tokenSymbol}</span>{" "}
+                are suppressed due to suspected spoofed pool reserves or
+                illiquid trading volume distorting spot price.
+              </p>
+              {warningDetail && (
+                <p className={`font-mono text-[11px] ${accentText}`}>
+                  {warningDetail}
+                </p>
+              )}
+            </div>
+
+            {compact ? (
+              <div className="mt-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 rounded-sm border border-[#1D232C] bg-[#0B0E13] px-3 py-1.5 font-mono text-[10px] tabular-nums text-[#CBD5E1]">
+                <span>
+                  Actual {quoteSymbol || "Quote"} Depth:{" "}
+                  <strong className={accentText}>
+                    {quoteReserveUsd !== null
+                      ? formatCompactUsd(quoteReserveUsd)
+                      : "Unverified"}
+                  </strong>
+                </span>
+                <span className="text-[#28313E]">|</span>
+                <span>
+                  24h Vol:{" "}
+                  <strong className="text-[#F4F1EA]">
+                    {volume24hUsd !== null ? formatCompactUsd(volume24hUsd) : "—"}
+                  </strong>
+                </span>
+                <span className="text-[#28313E]">|</span>
+                <span>
+                  Overhang / Liq:{" "}
+                  <strong className="text-[#A8B2C1]">N/A</strong>
+                </span>
+              </div>
+            ) : (
+              <div className="mt-2 grid w-full max-w-2xl grid-cols-1 divide-y divide-[#1D232C] rounded-sm border border-[#1D232C] bg-[#0B0E13] text-left sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+                <div className="px-4 py-3">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#8B95A5]">
+                    Actual {quoteSymbol || "Quote"} Depth
+                  </p>
+                  <p
+                    className={`mt-1 font-mono text-base font-semibold tabular-nums ${accentText}`}
+                  >
+                    {quoteReserveUsd !== null
+                      ? formatCompactUsd(quoteReserveUsd)
+                      : "Unverified"}
+                  </p>
+                  <p className="mt-0.5 font-mono text-[10px] tabular-nums text-[#8B95A5]">
+                    {reportedReserveUsd !== null
+                      ? `CG reported: ${formatCompactUsd(reportedReserveUsd)}`
+                      : "Verified quote-side reserve"}
+                  </p>
+                </div>
+
+                <div className="px-4 py-3">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#8B95A5]">
+                    Real 24h Volume
+                  </p>
+                  <p className="mt-1 font-mono text-base font-semibold tabular-nums text-[#F4F1EA]">
+                    {volume24hUsd !== null ? formatCompactUsd(volume24hUsd) : "—"}
+                  </p>
+                  <p className="mt-0.5 font-mono text-[10px] text-[#8B95A5]">
+                    Observed DEX spot turnover
+                  </p>
+                </div>
+
+                <div className="px-4 py-3">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#8B95A5]">
+                    FDV / Wall Valuation
+                  </p>
+                  <p className="mt-1 font-mono text-base font-semibold tabular-nums text-[#A8B2C1]">
+                    Suppressed
+                  </p>
+                  <p className="mt-0.5 font-mono text-[10px] text-[#8B95A5]">
+                    Suspected spoof / low volume
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   // Empty state when no live priced whale cost-basis data exists
   if (!hasValidData || !chartModel || !currentPriceUsd) {
@@ -645,7 +809,6 @@ export function CostBasisWallChart({
               {formatPct(profitOverhangSupplyPct, 2)} supply ·{" "}
               {inProfitWhaleCount}{" "}
               {inProfitWhaleCount === 1 ? "whale" : "whales"}
-              {isIlliquidOrSuspectedSpoof ? " · unverified spot" : ""}
             </div>
           </div>
 
@@ -661,7 +824,6 @@ export function CostBasisWallChart({
               {formatPct(underwaterResistanceSupplyPct, 2)} supply ·{" "}
               {underwaterWhaleCount}{" "}
               {underwaterWhaleCount === 1 ? "whale" : "whales"}
-              {isIlliquidOrSuspectedSpoof ? " · unverified spot" : ""}
             </div>
           </div>
 
@@ -709,41 +871,6 @@ export function CostBasisWallChart({
               Priced share of tracked non-LP top-40 supply
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Spoof / Illiquid Reserve Depth & Suppressed Ratio Strip */}
-      {isIlliquidOrSuspectedSpoof && (
-        <div
-          role="status"
-          className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-sm border px-3 py-2 font-mono text-[11px] tabular-nums ${
-            compact ? "mt-2.5" : "mt-3.5"
-          } ${
-            isSuspectedSpoof
-              ? "border-[#EF4444]/40 bg-[#EF4444]/[0.07] text-[#FCA5A5]"
-              : "border-[#F59E0B]/40 bg-[#F59E0B]/[0.07] text-[#FDE68A]"
-          }`}
-        >
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-            <span className="inline-flex items-center gap-1.5 font-semibold">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              {quoteReserveUsd !== null
-                ? `Actual ${quoteSymbol || "Quote"} depth: ${formatCompactUsd(
-                    quoteReserveUsd
-                  )}`
-                : "Actual quote depth unverified"}
-            </span>
-            {reportedReserveUsd !== null && (
-              <span className="text-[#8B95A5]">
-                (CoinGecko reported: {formatCompactUsd(reportedReserveUsd)})
-              </span>
-            )}
-          </div>
-          <span className="text-[#CBD5E1]">
-            Overhang / Liquidity:{" "}
-            <strong className="font-semibold text-[#F4F1EA]">N/A</strong>{" "}
-            <span className="text-[#8B95A5]">(Suppressed — spoof reserve)</span>
-          </span>
         </div>
       )}
 
