@@ -260,6 +260,7 @@ function GlobalTokenSearch({
           }}
           onKeyDown={handleKeyDown}
           placeholder="Search Solana token symbol, name, or mint address…"
+          maxLength={100}
           aria-label="Search Solana tokens"
           aria-controls={listboxId}
           aria-expanded={isOpen && trimmedQuery.length >= 2}

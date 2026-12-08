@@ -8,6 +8,7 @@ import {
   analyzeCostWall,
   assessPoolIntegrity,
   buildCostWallBuckets,
+  buildWalletOverlayVerdict,
   classifyMarketRegime,
   computeHolderTrajectoryMetrics,
   computeUserVsWhales,
@@ -471,6 +472,8 @@ describe("computeUserVsWhales — You vs. Whales percentile edge cases", () => {
     expect(uvw!.totalComparedWallets).toBe(4);
     expect(uvw!.positioningTier).toBe("EARLY_WHALE");
     expect(uvw!.userUnrealizedPnlPct).toBeCloseTo(500, 6); // (1.5 - 0.25)/0.25 * 100
+    expect(uvw!.whalesBelowUnrealizedProfitUsd).toBe(0);
+    expect(buildWalletOverlayVerdict(uvw!)).toContain("0% of tracked top-40 whales bought below you");
   });
 
   it("handles user entry ABOVE all whales (0th percentile / Rank N+1 / Top-Tick)", () => {
@@ -491,6 +494,12 @@ describe("computeUserVsWhales — You vs. Whales percentile edge cases", () => {
     expect(uvw!.totalComparedWallets).toBe(4);
     expect(uvw!.positioningTier).toBe("TOP_TICK");
     expect(uvw!.userUnrealizedPnlPct).toBeCloseTo(-50, 6); // (1.5 - 3.0)/3.0 * 100
+    // W1 (+$100k) + W2 (+$150k) are in profit below user; W3 (-$300k) is underwater and must NOT offset positive profit
+    expect(uvw!.whalesBelowUnrealizedProfitUsd).toBeCloseTo(250_000, 6);
+    const verdict = buildWalletOverlayVerdict(uvw!);
+    expect(verdict).toContain("$3.0000");
+    expect(verdict).toContain("100.0%");
+    expect(verdict).toContain("+$250.0K unrealized profit");
   });
 
   it("distinguishes supply-weighted vs count-weighted percentiles in the middle", () => {
@@ -508,6 +517,27 @@ describe("computeUserVsWhales — You vs. Whales percentile edge cases", () => {
     expect(uvw.whaleSupplyBelowUserPct).toBeCloseTo(40, 6);
     expect(uvw.rankAmongWhales).toBe(3);
     expect(uvw.positioningTier).toBe("MID_PACK");
+    // W1 (100k * (1.5 - 0.5) = +$100k) + W2 (300k * (1.5 - 1.0) = +$150k) = +$250k
+    expect(uvw.whalesBelowUnrealizedProfitUsd).toBeCloseTo(250_000, 6);
+    const verdict = buildWalletOverlayVerdict(uvw);
+    expect(verdict).toBe(
+      "Your entry is $1.2000 — 40.0% of tracked top-40 whale supply bought below you and sits on +$250.0K unrealized profit."
+    );
+  });
+
+  it("computes whalesBelowUnrealizedProfitUsd as 0 when all whales below user entry are underwater at spot", () => {
+    const analysis = analyzeCostWall({
+      currentPriceUsd: 0.4,
+      holders: sampleHolders,
+      userEntryPriceUsd: 1.2,
+    });
+
+    const uvw = analysis.userVsWhales!;
+    expect(uvw.whalesWithLowerEntryCount).toBe(2);
+    expect(uvw.whaleSupplyBelowUserPct).toBeCloseTo(40, 6);
+    expect(uvw.whalesBelowUnrealizedProfitUsd).toBe(0);
+    const verdict = buildWalletOverlayVerdict(uvw);
+    expect(verdict).toContain("$0 unrealized profit");
   });
 
   it("accounts for exact ties cleanly so supply shares sum to 100%", () => {
@@ -543,6 +573,8 @@ describe("computeUserVsWhales — You vs. Whales percentile edge cases", () => {
     expect(uvw.whalesWithHigherEntryCount).toBe(1);
     expect(uvw.rankAmongWhales).toBe(2);
     expect(uvw.cheaperThanWhaleSupplyPct).toBeCloseTo((600_000 / 700_000) * 100, 6);
+    // Only peer W1 (100k * (1.5 - 0.5) = +$100k) is below W2; W2 itself is excluded
+    expect(uvw.whalesBelowUnrealizedProfitUsd).toBeCloseTo(100_000, 6);
   });
 
   it("returns null for missing, zero, or negative user entry price", () => {

@@ -13,16 +13,20 @@ import {
   Loader2,
   RefreshCw,
   Search,
+  ShieldCheck,
   Sparkles,
   Wallet,
   X,
 } from "lucide-react";
 import {
+  buildWalletOverlayVerdict,
   COSTWALL_HEURISTIC_DISCLAIMER,
-  type ApiErrorResponse,
-  type UserPositioningTier,
-  type WalletOverlayFoundResponse,
-  type WalletOverlayResponse,
+} from "@/lib/costwall-math";
+import type {
+  ApiErrorResponse,
+  UserPositioningTier,
+  WalletOverlayFoundResponse,
+  WalletOverlayResponse,
 } from "@/lib/api-types";
 import {
   formatCompactUsd,
@@ -533,6 +537,14 @@ export function WalletOverlayPanel({
         </div>
       </div>
 
+      {/* Subtle Read-Only Security Reassurance */}
+      <p className="mt-2.5 flex items-center gap-1.5 font-mono text-[11px] text-[#8B95A5]">
+        <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#10B981]/80" />
+        <span>
+          Read-only: CostWall never requests signatures or sends transactions.
+        </span>
+      </p>
+
       {/* Path 3: 1-Click Live Token Wallets (Strictly Real Onchain Wallets from Page Data) */}
       {quickWallets.length > 0 && (
         <div className="mt-3 rounded-sm border border-[#1D232C] bg-[#0B0E13] p-3.5">
@@ -864,7 +876,9 @@ export function WalletOverlayPanel({
             </div>
 
             <p className="mt-3 font-serif text-lg leading-snug text-[#F4F1EA] sm:text-[21px]">
-              {result.insight}
+              {result.comparison
+                ? buildWalletOverlayVerdict(result.comparison)
+                : result.insight}
             </p>
           </div>
 
@@ -942,7 +956,20 @@ export function WalletOverlayPanel({
                     </span>
                     <span className="ml-1.5 text-[10px] text-[#8B95A5]">
                       ({formatCompactUsd(result.comparison.whaleValueBelowUserUsd)} ·{" "}
-                      {result.comparison.whalesWithLowerEntryCount}w)
+                      {result.comparison.whalesWithLowerEntryCount}w
+                      {result.comparison.whalesBelowUnrealizedProfitUsd > 0 ? (
+                        <>
+                          {" "}
+                          ·{" "}
+                          <span className="text-[#10B981]">
+                            {formatSignedUsd(
+                              result.comparison.whalesBelowUnrealizedProfitUsd
+                            )}{" "}
+                            profit
+                          </span>
+                        </>
+                      ) : null}
+                      )
                     </span>
                   </div>
                 </div>

@@ -83,6 +83,7 @@ export interface LeaderboardTokenRow {
   lockedLiquidityPercentage: number | null;
   fdvUsd: number | null;
   marketCapUsd: number | null;
+  gtScore: number | null;
   profitOverhangUsd: number;
   profitOverhangSupplyPct: number;
   underwaterResistanceUsd: number;
@@ -192,6 +193,7 @@ export interface TokenObservatoryResponse {
     categories: string[];
     mintAuthority: string | null;
     freezeAuthority: string | null;
+    developerHoldingPercentage: number | null;
     holderStats: TokenInfoResult["holders"];
     priceUsd: number | null;
     priceChange24hPct: number | null;

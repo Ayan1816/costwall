@@ -9,9 +9,9 @@ import {
 } from "@/lib/coingecko";
 import {
   analyzeCostWall,
+  buildWalletOverlayVerdict,
   COSTWALL_HEURISTIC_DISCLAIMER,
   selectPrimaryPool,
-  type UserVsWhalesComparison,
 } from "@/lib/costwall-math";
 import {
   classifyHolderAccountsOnchain,
@@ -35,48 +35,6 @@ const solanaPubkeySchema = z
   .refine((val) => parseSolanaPublicKey(val) !== null, {
     message: "Invalid Solana base58 public key",
   });
-
-function formatUsdPrice(price: number): string {
-  if (price >= 1) return `$${price.toFixed(4)}`;
-  if (price >= 0.01) return `$${price.toFixed(5)}`;
-  if (price >= 0.0001) return `$${price.toFixed(6)}`;
-  return `$${price.toPrecision(4)}`;
-}
-
-function buildUserVsWhalesInsight(params: {
-  comparison: UserVsWhalesComparison;
-  weightedWhaleCostBasisUsd: number | null;
-  tokenSymbol: string | null;
-}): string {
-  const { comparison, weightedWhaleCostBasisUsd, tokenSymbol } = params;
-  const entryFormatted = formatUsdPrice(comparison.userEntryPriceUsd);
-  const tokenLabel = tokenSymbol ? ` in ${tokenSymbol}` : "";
-
-  if (comparison.cheaperThanWhaleSupplyPct === 100) {
-    const vsMean =
-      weightedWhaleCostBasisUsd !== null && comparison.vsWeightedWhaleCostBasisPct !== null
-        ? ` — ${Math.abs(comparison.vsWeightedWhaleCostBasisPct).toFixed(1)}% below the weighted whale cost basis of ${formatUsdPrice(weightedWhaleCostBasisUsd)}`
-        : "";
-    return `Your ${entryFormatted} entry${tokenLabel} sits below 100% of tracked top-40 whale supply (Rank #1 of ${comparison.totalComparedWallets})${vsMean}.`;
-  }
-
-  if (comparison.cheaperThanWhaleSupplyPct === 0) {
-    const vsMean =
-      weightedWhaleCostBasisUsd !== null && comparison.vsWeightedWhaleCostBasisPct !== null
-        ? ` (${Math.abs(comparison.vsWeightedWhaleCostBasisPct).toFixed(1)}% above the weighted whale cost basis of ${formatUsdPrice(weightedWhaleCostBasisUsd)})`
-        : "";
-    return `Your ${entryFormatted} entry${tokenLabel} sits above 100% of tracked top-40 whale supply (Rank #${comparison.rankAmongWhales} of ${comparison.totalComparedWallets})${vsMean} — all priced whales hold a cheaper cost basis below you.`;
-  }
-
-  const vsMeanText =
-    weightedWhaleCostBasisUsd !== null && comparison.vsWeightedWhaleCostBasisPct !== null
-      ? comparison.vsWeightedWhaleCostBasisPct <= 0
-        ? `, placing you ${Math.abs(comparison.vsWeightedWhaleCostBasisPct).toFixed(1)}% below the weighted whale cost basis (${formatUsdPrice(weightedWhaleCostBasisUsd)})`
-        : `, placing you ${comparison.vsWeightedWhaleCostBasisPct.toFixed(1)}% above the weighted whale cost basis (${formatUsdPrice(weightedWhaleCostBasisUsd)})`
-      : "";
-
-  return `Your ${entryFormatted} entry${tokenLabel} is cheaper than ${comparison.cheaperThanWhaleSupplyPct.toFixed(1)}% of tracked whale supply (Rank #${comparison.rankAmongWhales} of ${comparison.totalComparedWallets})${vsMeanText}.`;
-}
 
 export async function GET(
   request: NextRequest,
@@ -355,11 +313,7 @@ export async function GET(
         : null;
 
     const insight = comparison
-      ? buildUserVsWhalesInsight({
-          comparison,
-          weightedWhaleCostBasisUsd: analysis.weightedWhaleCostBasisUsd,
-          tokenSymbol: tokenStat?.symbol ?? overview.symbol,
-        })
+      ? buildWalletOverlayVerdict(comparison)
       : avgBuyPriceUsd === null
       ? "Token activity was found for this wallet, but no positive DEX average buy price is available to benchmark against top whales."
       : "No priced top-40 non-LP whales are currently available to benchmark your entry against.";

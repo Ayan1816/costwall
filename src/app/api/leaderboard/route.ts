@@ -15,6 +15,7 @@ import {
   type PoolDetailResult,
   type PoolSearchRecord,
   type TokenHolderRecord,
+  type TokenInfoResult,
   type TokenOverviewResult,
 } from "@/lib/coingecko";
 import {
@@ -49,6 +50,7 @@ const LEADERBOARD_CACHE_TTL_MS = 120_000;
 const LEADERBOARD_TOKEN_LIMIT = 10;
 const LEADERBOARD_MAX_MEGAFILTER_PAGES = 3;
 const LEADERBOARD_ENRICH_CONCURRENCY = 4;
+const MAX_LEADERBOARD_SEARCH_QUERY_LENGTH = 100;
 
 export interface LeaderboardTokenRow {
   address: string;
@@ -67,6 +69,7 @@ export interface LeaderboardTokenRow {
   lockedLiquidityPercentage: number | null;
   fdvUsd: number | null;
   marketCapUsd: number | null;
+  gtScore: number | null;
   profitOverhangUsd: number;
   profitOverhangSupplyPct: number;
   underwaterResistanceUsd: number;
@@ -228,20 +231,27 @@ async function enrichLeaderboardCandidate(
     `/onchain/networks/solana/tokens/${mint}?include=top_pools`
   );
   options.endpointsCalled.add(
+    `/onchain/networks/solana/tokens/${mint}/info`
+  );
+  options.endpointsCalled.add(
     `/onchain/networks/solana/tokens/${mint}/top_traders?traders=50&include_address_label=true`
   );
   options.endpointsCalled.add(
     `/onchain/networks/solana/tokens/${mint}/holders_chart?days=30`
   );
 
-  const [overviewRes, tradersRes, holdersChartRes] = await Promise.allSettled([
-    getTokenOverview(mint),
-    getTokenTopTraders(mint, { traders: 50, includeAddressLabel: true }),
-    getTokenHoldersChart(mint, { days: 30 }),
-  ]);
+  const [overviewRes, infoRes, tradersRes, holdersChartRes] =
+    await Promise.allSettled([
+      getTokenOverview(mint),
+      getTokenInfo(mint),
+      getTokenTopTraders(mint, { traders: 50, includeAddressLabel: true }),
+      getTokenHoldersChart(mint, { days: 30 }),
+    ]);
 
   const overview: TokenOverviewResult | null =
     overviewRes.status === "fulfilled" ? overviewRes.value : null;
+  const info: TokenInfoResult | null =
+    infoRes.status === "fulfilled" ? infoRes.value : null;
   const topTraders =
     tradersRes.status === "fulfilled" ? tradersRes.value.traders : [];
   const holdersChart =
@@ -354,14 +364,16 @@ async function enrichLeaderboardCandidate(
 
   const fallbackSymbol =
     parseBaseSymbolFromPoolName(resolvedPoolName) ?? mint.slice(0, 6);
-  const symbol = overview?.symbol ?? pool.baseToken?.symbol ?? fallbackSymbol;
-  const name = overview?.name ?? pool.baseToken?.name ?? symbol;
+  const symbol =
+    info?.symbol ?? overview?.symbol ?? pool.baseToken?.symbol ?? fallbackSymbol;
+  const name = info?.name ?? overview?.name ?? pool.baseToken?.name ?? symbol;
 
   const row: LeaderboardTokenRow = {
     address: mint,
     name,
     symbol,
-    imageUrl: overview?.imageUrl ?? pool.baseToken?.imageUrl ?? null,
+    imageUrl:
+      info?.imageUrl ?? overview?.imageUrl ?? pool.baseToken?.imageUrl ?? null,
     poolAddress: primaryPoolAddress,
     poolName: resolvedPoolName,
     dexId: resolvedDexId,
@@ -388,6 +400,7 @@ async function enrichLeaderboardCandidate(
       selectedOverviewPool?.marketCapUsd ??
       pool.marketCapUsd ??
       null,
+    gtScore: info?.gtScore ?? pool.baseToken?.gtScore ?? pool.gtScore ?? null,
     profitOverhangUsd: analysis.profitOverhangUsd,
     profitOverhangSupplyPct: analysis.profitOverhangSupplyPct,
     underwaterResistanceUsd: analysis.underwaterResistanceUsd,
@@ -768,6 +781,19 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const rateLimited = enforceApiRateLimit(request);
   if (rateLimited) return rateLimited;
 
+  const rawQuery = request.nextUrl.searchParams.get("q");
+  if (rawQuery !== null && rawQuery.length > MAX_LEADERBOARD_SEARCH_QUERY_LENGTH) {
+    return NextResponse.json(
+      {
+        error: "INVALID_QUERY",
+        message: `Search query \`q\` must be at most ${MAX_LEADERBOARD_SEARCH_QUERY_LENGTH} characters.`,
+      },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  const query = rawQuery?.trim() ?? "";
+
   if (!isCoinGeckoApiKeyConfigured()) {
     return NextResponse.json(
       {
@@ -778,8 +804,6 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       { status: 503 }
     );
   }
-
-  const query = request.nextUrl.searchParams.get("q")?.trim() ?? "";
 
   try {
     if (query.length > 0) {

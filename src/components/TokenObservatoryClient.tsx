@@ -767,6 +767,22 @@ export function TokenObservatoryClient({
                     /100
                   </span>
                 )}
+                {token.developerHoldingPercentage !== null && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums ${
+                      token.developerHoldingPercentage === 0
+                        ? "border-[#10B981]/35 bg-[#10B981]/10 text-[#34D399]"
+                        : token.developerHoldingPercentage >= 5
+                        ? "border-[#EF4444]/40 bg-[#EF4444]/10 text-[#F87171]"
+                        : "border-[#F59E0B]/35 bg-[#F59E0B]/10 text-[#FBBF24]"
+                    }`}
+                    title="Developer wallet holding percentage of total supply from CoinGecko token info"
+                  >
+                    {token.developerHoldingPercentage === 0
+                      ? "Dev holds 0%"
+                      : `Dev holds ${token.developerHoldingPercentage.toFixed(1)}%`}
+                  </span>
+                )}
               </div>
 
               {/* Copyable Mint + External Links Row */}

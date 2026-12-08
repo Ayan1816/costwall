@@ -99,6 +99,8 @@ export interface UserVsWhalesComparison {
   whaleSupplyAtUserPct: number;
   whaleValueBelowUserUsd: number;
   whaleValueAboveUserUsd: number;
+  /** Sum of positive unrealizedPnlUsd across tracked peer whales whose averageBuyPriceUsd < userEntryPriceUsd. */
+  whalesBelowUnrealizedProfitUsd: number;
   whalesWithHigherEntryCount: number;
   whalesWithLowerEntryCount: number;
   whalesAtSameEntryCount: number;
@@ -824,6 +826,7 @@ export function computeUserVsWhales(params: {
       whaleSupplyAtUserPct: 100,
       whaleValueBelowUserUsd: 0,
       whaleValueAboveUserUsd: 0,
+      whalesBelowUnrealizedProfitUsd: 0,
       whalesWithHigherEntryCount: 0,
       whalesWithLowerEntryCount: 0,
       whalesAtSameEntryCount: 0,
@@ -846,6 +849,7 @@ export function computeUserVsWhales(params: {
 
   let valueAboveUserUsd = 0;
   let valueBelowUserUsd = 0;
+  let whalesBelowUnrealizedProfitUsd = 0;
 
   let whalesWithHigherEntryCount = 0;
   let whalesWithLowerEntryCount = 0;
@@ -863,6 +867,9 @@ export function computeUserVsWhales(params: {
       whalesWithLowerEntryCount += 1;
       weightBelowUser += weight;
       valueBelowUserUsd += w.currentValueUsd;
+      if (Number.isFinite(w.unrealizedPnlUsd) && w.unrealizedPnlUsd > 0) {
+        whalesBelowUnrealizedProfitUsd += w.unrealizedPnlUsd;
+      }
     } else {
       whalesAtSameEntryCount += 1;
       weightAtUser += weight;
@@ -910,6 +917,7 @@ export function computeUserVsWhales(params: {
     whaleSupplyAtUserPct,
     whaleValueBelowUserUsd: valueBelowUserUsd,
     whaleValueAboveUserUsd: valueAboveUserUsd,
+    whalesBelowUnrealizedProfitUsd,
     whalesWithHigherEntryCount,
     whalesWithLowerEntryCount,
     whalesAtSameEntryCount,
@@ -1121,6 +1129,54 @@ function formatUnsignedCompactUsd(val: number): string {
   if (abs >= 1_000) return `$${(abs / 1_000).toFixed(1)}K`;
   if (abs > 0 && abs < 100) return `$${abs.toFixed(2)}`;
   return `$${abs.toFixed(0)}`;
+}
+
+function formatVerdictUsdPrice(price: number): string {
+  if (!Number.isFinite(price) || price <= 0) return "$0.00";
+  if (price >= 1_000) {
+    return `$${price.toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+  }
+  if (price >= 10) return `$${price.toFixed(2)}`;
+  if (price >= 1) return `$${price.toFixed(4)}`;
+  if (price >= 0.01) return `$${price.toFixed(4)}`;
+  if (price >= 0.0001) return `$${price.toFixed(6)}`;
+  if (price >= 0.000001) return `$${price.toFixed(8)}`;
+  return `$${price.toPrecision(4)}`;
+}
+
+/**
+ * Formats the plain-English wallet overlay verdict sentence, incorporating
+ * `whalesBelowUnrealizedProfitUsd` directly into the positioning statement.
+ */
+export function buildWalletOverlayVerdict(
+  comparison: UserVsWhalesComparison
+): string {
+  const entryFormatted = formatVerdictUsdPrice(comparison.userEntryPriceUsd);
+
+  if (
+    comparison.totalComparedWallets === 1 &&
+    comparison.whalesWithLowerEntryCount === 0 &&
+    comparison.whalesWithHigherEntryCount === 0
+  ) {
+    return `Your entry is ${entryFormatted} — you are the sole priced top-40 whale tracked on this token (Rank #1 of 1).`;
+  }
+
+  if (comparison.whalesWithLowerEntryCount === 0) {
+    return `Your entry is ${entryFormatted} — 0% of tracked top-40 whales bought below you (Rank #1 of ${comparison.totalComparedWallets}, cheaper than ${comparison.cheaperThanWhaleSupplyPct.toFixed(1)}% of tracked whale supply).`;
+  }
+
+  const belowPctFormatted = `${comparison.whaleSupplyBelowUserPct.toFixed(1)}%`;
+  if (comparison.whalesBelowUnrealizedProfitUsd > 0) {
+    const profitFormatted = `+${formatUnsignedCompactUsd(
+      comparison.whalesBelowUnrealizedProfitUsd
+    )}`;
+    return `Your entry is ${entryFormatted} — ${belowPctFormatted} of tracked top-40 whale supply bought below you and sits on ${profitFormatted} unrealized profit.`;
+  }
+
+  return `Your entry is ${entryFormatted} — ${belowPctFormatted} of tracked top-40 whale supply bought below you, with $0 unrealized profit at spot (cheaper whales are currently underwater).`;
 }
 
 /**

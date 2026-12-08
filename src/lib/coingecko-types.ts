@@ -123,6 +123,7 @@ export interface TokenInfoResult {
   } | null;
   mintAuthority: string | null;
   freezeAuthority: string | null;
+  developerHoldingPercentage: number | null;
 }
 
 export interface IncludedPoolSummary {
@@ -228,6 +229,7 @@ export interface IncludedTokenMetadata {
   decimals: number | null;
   imageUrl: string | null;
   coingeckoCoinId: string | null;
+  gtScore?: number | null;
 }
 
 export interface MegafilterPoolRecord {
@@ -249,6 +251,7 @@ export interface MegafilterPoolRecord {
   volumeUsd: TimeframeMetrics;
   priceChangePercentage: TimeframeMetrics;
   lastTradeTimestamp: number | null;
+  gtScore?: number | null;
 }
 
 export interface MegafilterPoolsResult {

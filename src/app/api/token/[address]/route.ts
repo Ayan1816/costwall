@@ -38,6 +38,7 @@ const tokenAddressSchema = z
   .trim()
   .min(32, "Solana mint address must be at least 32 characters")
   .max(44, "Solana mint address must be at most 44 characters")
+  .regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, "Invalid Solana base58 mint address")
   .refine((val) => parseSolanaPublicKey(val) !== null, {
     message: "Invalid Solana base58 mint address",
   });
@@ -62,7 +63,7 @@ export async function GET(
           parsedAddr.error.issues[0]?.message ??
           "Invalid Solana token mint address.",
       },
-      { status: 400 }
+      { status: 400, headers: { "Cache-Control": "no-store" } }
     );
   }
 
@@ -286,6 +287,7 @@ export async function GET(
         categories: info?.categories ?? [],
         mintAuthority: info?.mintAuthority ?? null,
         freezeAuthority: info?.freezeAuthority ?? null,
+        developerHoldingPercentage: info?.developerHoldingPercentage ?? null,
         holderStats: info?.holders ?? null,
         priceUsd: currentPriceUsd > 0 ? currentPriceUsd : null,
         priceChange24hPct,

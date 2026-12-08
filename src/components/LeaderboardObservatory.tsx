@@ -20,11 +20,13 @@ import {
   ArrowUpRight,
   ChevronRight,
   Clock,
+  Flame,
   Info,
   Lock,
   RefreshCw,
   Search,
   ShieldAlert,
+  ShieldCheck,
   X,
 } from "lucide-react";
 import { CoinGeckoAttribution } from "@/components/CoinGeckoAttribution";
@@ -52,6 +54,8 @@ import {
 // ---------------------------------------------------------------------------
 
 type RegimeFilter = "ALL" | MarketRegimeLabel;
+
+type QuickViewPreset = "DEFAULT" | "RISKIEST_OVERHANG" | "SAFEST_STRUCTURE";
 
 type SortColumn =
   | "symbol"
@@ -219,6 +223,62 @@ function formatDexBadge(dexName: string | null, dexId: string | null): string | 
   const raw = (dexName || dexId)?.trim();
   if (!raw) return null;
   return raw.replace(/[-_]+/g, " ");
+}
+
+function getGtScoreBadgeTone(gtScore: number): string {
+  if (gtScore >= 80) {
+    return "border-[#10B981]/35 bg-[#10B981]/10 text-[#34D399]";
+  }
+  if (gtScore >= 60) {
+    return "border-[#28313E] bg-[#151B24] text-[#CBD5E1]";
+  }
+  return "border-[#F59E0B]/35 bg-[#F59E0B]/10 text-[#FBBF24]";
+}
+
+function computeRiskiestOverhangScore(row: LeaderboardTokenRow): number {
+  const overhangPct = Number.isFinite(row.profitOverhangSupplyPct)
+    ? Math.max(0, row.profitOverhangSupplyPct)
+    : 0;
+  const ratio =
+    row.overhangToLiquidityRatio !== null &&
+    Number.isFinite(row.overhangToLiquidityRatio)
+      ? Math.min(10, Math.max(0, row.overhangToLiquidityRatio))
+      : 0;
+  const exitRegimeBonus =
+    row.regime.classification === "Retail Exit-Liquidity" ? 15 : 0;
+  return overhangPct * (1 + ratio) + exitRegimeBonus;
+}
+
+function computeSafestStructureScore(row: LeaderboardTokenRow): number {
+  const healthyScore = Number.isFinite(
+    row.regime.normalizedScores.healthyAccumulation
+  )
+    ? row.regime.normalizedScores.healthyAccumulation
+    : 0;
+  const gtComponent =
+    row.gtScore !== null && Number.isFinite(row.gtScore)
+      ? row.gtScore * 0.5
+      : 25;
+  const lockedComponent =
+    row.lockedLiquidityPercentage !== null &&
+    Number.isFinite(row.lockedLiquidityPercentage)
+      ? row.lockedLiquidityPercentage * 0.2
+      : 0;
+  const overhangPenalty = Number.isFinite(row.profitOverhangSupplyPct)
+    ? Math.max(0, row.profitOverhangSupplyPct)
+    : 0;
+  const ratioPenalty =
+    row.overhangToLiquidityRatio !== null &&
+    Number.isFinite(row.overhangToLiquidityRatio)
+      ? Math.min(10, Math.max(0, row.overhangToLiquidityRatio)) * 6
+      : 0;
+  return (
+    healthyScore +
+    gtComponent +
+    lockedComponent -
+    overhangPenalty -
+    ratioPenalty
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -406,7 +466,7 @@ function SortIcon({
   direction,
 }: {
   column: SortColumn;
-  activeColumn: SortColumn;
+  activeColumn: SortColumn | null;
   direction: SortDirection;
 }) {
   if (activeColumn !== column) {
@@ -566,6 +626,7 @@ export function LeaderboardObservatory() {
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
 
   // Filter & Sort State
+  const [quickView, setQuickView] = useState<QuickViewPreset>("DEFAULT");
   const [regimeFilter, setRegimeFilter] = useState<RegimeFilter>("ALL");
   const [sortColumn, setSortColumn] = useState<SortColumn>(
     "profitOverhangSupplyPct"
@@ -1017,6 +1078,65 @@ export function LeaderboardObservatory() {
           );
 
     const sorted = [...filtered].sort((a, b) => {
+      if (quickView === "RISKIEST_OVERHANG") {
+        const aInsufficient =
+          a.regime.classification === "Insufficient Data" ||
+          a.isIlliquidOrSuspectedSpoof
+            ? 1
+            : 0;
+        const bInsufficient =
+          b.regime.classification === "Insufficient Data" ||
+          b.isIlliquidOrSuspectedSpoof
+            ? 1
+            : 0;
+        if (aInsufficient !== bInsufficient) {
+          return aInsufficient - bInsufficient;
+        }
+        const riskDiff =
+          computeRiskiestOverhangScore(b) - computeRiskiestOverhangScore(a);
+        if (Math.abs(riskDiff) > 1e-6) return riskDiff;
+        const ratioCmp = compareNullableNumbers(
+          a.overhangToLiquidityRatio,
+          b.overhangToLiquidityRatio,
+          "desc"
+        );
+        if (ratioCmp !== 0) return ratioCmp;
+        return compareNullableNumbers(
+          a.profitOverhangSupplyPct,
+          b.profitOverhangSupplyPct,
+          "desc"
+        );
+      }
+
+      if (quickView === "SAFEST_STRUCTURE") {
+        const aInsufficient =
+          a.regime.classification === "Insufficient Data" ||
+          a.isIlliquidOrSuspectedSpoof
+            ? 1
+            : 0;
+        const bInsufficient =
+          b.regime.classification === "Insufficient Data" ||
+          b.isIlliquidOrSuspectedSpoof
+            ? 1
+            : 0;
+        if (aInsufficient !== bInsufficient) {
+          return aInsufficient - bInsufficient;
+        }
+        const aHealthy =
+          a.regime.classification === "Healthy Accumulation" ? 0 : 1;
+        const bHealthy =
+          b.regime.classification === "Healthy Accumulation" ? 0 : 1;
+        if (aHealthy !== bHealthy) {
+          return aHealthy - bHealthy;
+        }
+        const safetyDiff =
+          computeSafestStructureScore(b) - computeSafestStructureScore(a);
+        if (Math.abs(safetyDiff) > 1e-6) return safetyDiff;
+        const gtCmp = compareNullableNumbers(a.gtScore, b.gtScore, "desc");
+        if (gtCmp !== 0) return gtCmp;
+        return compareNullableNumbers(a.liquidityUsd, b.liquidityUsd, "desc");
+      }
+
       // Keep tokens with real priced-whale coverage ranked above Insufficient Data / spoof rows
       if (
         sortColumn === "profitOverhangSupplyPct" ||
@@ -1105,7 +1225,7 @@ export function LeaderboardObservatory() {
     });
 
     return sorted;
-  }, [leaderboard.tokens, regimeFilter, sortColumn, sortDirection]);
+  }, [leaderboard.tokens, quickView, regimeFilter, sortColumn, sortDirection]);
 
   const availableRegimeFilters = useMemo<RegimeFilter[]>(() => {
     const base: RegimeFilter[] = ["ALL", ...CORE_REGIME_FILTERS];
@@ -1117,8 +1237,17 @@ export function LeaderboardObservatory() {
     return base;
   }, [liveSummary, regimeFilter]);
 
+  const handleQuickViewToggle = useCallback((preset: Exclude<QuickViewPreset, "DEFAULT">) => {
+    setQuickView((prev) => {
+      if (prev === preset) return "DEFAULT";
+      setRegimeFilter("ALL");
+      return preset;
+    });
+  }, []);
+
   const handleSortClick = useCallback(
     (column: SortColumn) => {
+      setQuickView("DEFAULT");
       if (sortColumn === column) {
         setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
       } else {
@@ -1164,6 +1293,8 @@ export function LeaderboardObservatory() {
   const trimmedSearch = searchInput.trim();
   const isMintQuery = isLikelySolanaMint(trimmedSearch);
   const isSearchActive = searchState.status !== "idle";
+  const activeSortColumn: SortColumn | null =
+    quickView === "DEFAULT" ? sortColumn : null;
 
   return (
     <div className="w-full min-w-0 bg-[#090B0E] text-[#F4F1EA]">
@@ -1219,7 +1350,10 @@ export function LeaderboardObservatory() {
                 <em className="italic text-[#F4F1EA]">actually bought</em>—before
                 you become exit liquidity.
               </h1>
-              <p className="mt-4 max-w-2xl font-sans text-[15px] leading-relaxed text-[#8B95A5]">
+              <p className="mt-3 font-mono text-xs tracking-[0.02em] text-[#CBD5E1] sm:text-[13px]">
+                Solana Top-40 Holder Cost-Basis, Whale Profit Overhang &amp; Breakeven Resistance Observatory
+              </p>
+              <p className="mt-2.5 max-w-2xl font-sans text-[15px] leading-relaxed text-[#8B95A5]">
                 CostWall maps live Solana whale average entry prices against
                 spot—stripping LP vaults, burn addresses, and CEX wallets to
                 expose{" "}
@@ -1262,6 +1396,7 @@ export function LeaderboardObservatory() {
                       value={searchInput}
                       onChange={(e) => handleSearchInputChange(e.target.value)}
                       placeholder="Search symbol, token name, or base58 mint…"
+                      maxLength={100}
                       autoComplete="off"
                       spellCheck={false}
                       className="h-10 w-full border border-[#28313E] bg-[#090B0E] pl-9 pr-9 font-mono text-xs text-[#F4F1EA] placeholder:font-sans placeholder:text-[#8B95A5]/70 focus:border-[#F4F1EA]/60 focus:outline-none"
@@ -1677,6 +1812,19 @@ export function LeaderboardObservatory() {
                                     <span className="font-mono text-[10px] text-[#8B95A5]">
                                       {shortenAddress(item.address, 4, 4)}
                                     </span>
+                                    {item.gtScore !== null ? (
+                                      <span
+                                        title={`CoinGecko / GeckoTerminal composite GT Score: ${item.gtScore.toFixed(1)} / 100`}
+                                        className={`inline-flex items-center gap-1 border px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${getGtScoreBadgeTone(
+                                          item.gtScore
+                                        )}`}
+                                      >
+                                        <span className="opacity-80">GT Score</span>
+                                        <strong className="font-semibold">
+                                          {Math.round(item.gtScore)}
+                                        </strong>
+                                      </span>
+                                    ) : null}
                                     {item.isIlliquidOrSuspectedSpoof ? (
                                       <span
                                         title={
@@ -1791,6 +1939,19 @@ export function LeaderboardObservatory() {
                                 {dexLabel ? (
                                   <span className="border border-[#1D232C] bg-[#090B0E] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[#8B95A5]">
                                     {dexLabel}
+                                  </span>
+                                ) : null}
+                                {item.gtScore !== null ? (
+                                  <span
+                                    title={`CoinGecko / GeckoTerminal composite GT Score: ${item.gtScore.toFixed(1)} / 100`}
+                                    className={`inline-flex items-center gap-1 border px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${getGtScoreBadgeTone(
+                                      item.gtScore
+                                    )}`}
+                                  >
+                                    <span className="opacity-80">GT Score</span>
+                                    <strong className="font-semibold">
+                                      {Math.round(item.gtScore)}
+                                    </strong>
                                   </span>
                                 ) : null}
                                 {item.isIlliquidOrSuspectedSpoof ? (
@@ -1916,115 +2077,184 @@ export function LeaderboardObservatory() {
             </div>
           </div>
 
-          {/* Filter Pills + Mobile Sort Controls */}
-          <div className="flex flex-col gap-3 border-x border-t border-[#1D232C] bg-[#0D1117] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-            {/* Regime Filter Pills */}
-            <div
-              role="group"
-              aria-label="Filter leaderboard by market regime"
-              className="flex flex-wrap items-center gap-2"
-            >
-              {availableRegimeFilters.map((filter) => {
-                const isActive = regimeFilter === filter;
-                const count =
-                  filter === "ALL"
-                    ? leaderboard.tokens.length
-                    : liveSummary?.regimeCounts[filter] ?? 0;
-
-                let activeClass =
-                  "border-[#F4F1EA]/70 bg-[#F4F1EA] text-[#090B0E]";
-                if (filter === "Healthy Accumulation") {
-                  activeClass =
-                    "border-[#10B981]/60 bg-[#10B981]/15 text-[#10B981]";
-                } else if (filter === "Retail Exit-Liquidity") {
-                  activeClass =
-                    "border-[#F59E0B]/60 bg-[#F59E0B]/15 text-[#F59E0B]";
-                } else if (filter === "Whale Capitulation") {
-                  activeClass =
-                    "border-[#EF4444]/60 bg-[#EF4444]/15 text-[#EF4444]";
-                } else if (filter === "Insufficient Data") {
-                  activeClass =
-                    "border-[#8B95A5]/60 bg-[#151B24] text-[#F4F1EA]";
-                }
-
-                return (
+          {/* Quick View Toggles + Regime Filter Pills + Mobile Sort Controls */}
+          <div className="flex flex-col gap-3 border-x border-t border-[#1D232C] bg-[#0D1117] px-4 py-3 sm:px-5">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-wrap items-center gap-2">
+                {/* 1-Click Quick View Toggle Pills */}
+                <div
+                  role="group"
+                  aria-label="Quick leaderboard views"
+                  className="flex flex-wrap items-center gap-2"
+                >
                   <button
-                    key={filter}
                     type="button"
-                    aria-pressed={isActive}
-                    onClick={() => setRegimeFilter(filter)}
+                    aria-pressed={quickView === "RISKIEST_OVERHANG"}
+                    onClick={() => handleQuickViewToggle("RISKIEST_OVERHANG")}
+                    title="Rank tokens by heaviest in-profit whale overhang relative to pool liquidity and exit-liquidity pressure"
                     className={`inline-flex items-center gap-1.5 border px-2.5 py-1 font-sans text-xs font-medium transition-colors ${
-                      isActive
-                        ? activeClass
-                        : "border-[#1D232C] bg-[#10141B] text-[#8B95A5] hover:border-[#28313E] hover:text-[#F4F1EA]"
+                      quickView === "RISKIEST_OVERHANG"
+                        ? "border-[#EF4444]/65 bg-[#EF4444]/15 text-[#F87171]"
+                        : "border-[#28313E] bg-[#10141B] text-[#CBD5E1] hover:border-[#EF4444]/45 hover:text-[#F87171]"
                     }`}
                   >
-                    <span>{filter === "ALL" ? "All Regimes" : filter}</span>
-                    {leaderboard.status === "ready" ? (
-                      <span
-                        className={`font-mono text-[10px] tabular-nums ${
-                          isActive && filter === "ALL"
-                            ? "text-[#090B0E]/75"
-                            : "opacity-75"
+                    <Flame className="h-3.5 w-3.5 shrink-0" />
+                    <span>Riskiest Overhang</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-pressed={quickView === "SAFEST_STRUCTURE"}
+                    onClick={() => handleQuickViewToggle("SAFEST_STRUCTURE")}
+                    title="Rank tokens by healthiest accumulation structure, highest GT Score, and lowest overhang-to-liquidity pressure"
+                    className={`inline-flex items-center gap-1.5 border px-2.5 py-1 font-sans text-xs font-medium transition-colors ${
+                      quickView === "SAFEST_STRUCTURE"
+                        ? "border-[#10B981]/65 bg-[#10B981]/15 text-[#34D399]"
+                        : "border-[#28313E] bg-[#10141B] text-[#CBD5E1] hover:border-[#10B981]/45 hover:text-[#34D399]"
+                    }`}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                    <span>Safest Structure</span>
+                  </button>
+                </div>
+
+                <span
+                  aria-hidden="true"
+                  className="hidden h-4 w-px bg-[#28313E] sm:inline-block"
+                />
+
+                {/* Regime Filter Pills */}
+                <div
+                  role="group"
+                  aria-label="Filter leaderboard by market regime"
+                  className="flex flex-wrap items-center gap-2"
+                >
+                  {availableRegimeFilters.map((filter) => {
+                    const isActive = regimeFilter === filter;
+                    const count =
+                      filter === "ALL"
+                        ? leaderboard.tokens.length
+                        : liveSummary?.regimeCounts[filter] ?? 0;
+
+                    let activeClass =
+                      "border-[#F4F1EA]/70 bg-[#F4F1EA] text-[#090B0E]";
+                    if (filter === "Healthy Accumulation") {
+                      activeClass =
+                        "border-[#10B981]/60 bg-[#10B981]/15 text-[#10B981]";
+                    } else if (filter === "Retail Exit-Liquidity") {
+                      activeClass =
+                        "border-[#F59E0B]/60 bg-[#F59E0B]/15 text-[#F59E0B]";
+                    } else if (filter === "Whale Capitulation") {
+                      activeClass =
+                        "border-[#EF4444]/60 bg-[#EF4444]/15 text-[#EF4444]";
+                    } else if (filter === "Insufficient Data") {
+                      activeClass =
+                        "border-[#8B95A5]/60 bg-[#151B24] text-[#F4F1EA]";
+                    }
+
+                    return (
+                      <button
+                        key={filter}
+                        type="button"
+                        aria-pressed={isActive}
+                        onClick={() => setRegimeFilter(filter)}
+                        className={`inline-flex items-center gap-1.5 border px-2.5 py-1 font-sans text-xs font-medium transition-colors ${
+                          isActive
+                            ? activeClass
+                            : "border-[#1D232C] bg-[#10141B] text-[#8B95A5] hover:border-[#28313E] hover:text-[#F4F1EA]"
                         }`}
                       >
-                        {count}
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
+                        <span>{filter === "ALL" ? "All Regimes" : filter}</span>
+                        {leaderboard.status === "ready" ? (
+                          <span
+                            className={`font-mono text-[10px] tabular-nums ${
+                              isActive && filter === "ALL"
+                                ? "text-[#090B0E]/75"
+                                : "opacity-75"
+                            }`}
+                          >
+                            {count}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Mobile Sort Selector (desktop sorts directly via column headers) */}
+              <div className="flex items-center gap-2 lg:hidden">
+                <label
+                  htmlFor="mobile-leaderboard-sort"
+                  className="font-mono text-[10px] uppercase tracking-wider text-[#8B95A5]"
+                >
+                  Sort
+                </label>
+                <select
+                  id="mobile-leaderboard-sort"
+                  value={sortColumn}
+                  onChange={(e) => {
+                    const nextCol = e.target.value as SortColumn;
+                    setQuickView("DEFAULT");
+                    setSortColumn(nextCol);
+                    setSortDirection(
+                      nextCol === "symbol" || nextCol === "regime"
+                        ? "asc"
+                        : "desc"
+                    );
+                  }}
+                  className="border border-[#28313E] bg-[#10141B] px-2.5 py-1 font-sans text-xs text-[#F4F1EA] focus:border-[#F4F1EA]/50 focus:outline-none"
+                >
+                  <option value="profitOverhangSupplyPct">
+                    In-Profit Overhang %
+                  </option>
+                  <option value="underwaterResistanceSupplyPct">
+                    Underwater Wall %
+                  </option>
+                  <option value="liquidityUsd">Liquidity</option>
+                  <option value="volume24hUsd">24h Volume</option>
+                  <option value="priceUsd">Spot Price</option>
+                  <option value="regime">Regime</option>
+                  <option value="symbol">Token (A–Z)</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickView("DEFAULT");
+                    setSortDirection((prev) =>
+                      prev === "asc" ? "desc" : "asc"
+                    );
+                  }}
+                  aria-label={`Sort direction: ${
+                    sortDirection === "asc" ? "ascending" : "descending"
+                  }`}
+                  className="inline-flex h-[28px] w-[28px] items-center justify-center border border-[#28313E] bg-[#10141B] text-[#F4F1EA] hover:border-[#F4F1EA]/40"
+                >
+                  {sortDirection === "asc" ? (
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
             </div>
 
-            {/* Mobile Sort Selector (desktop sorts directly via column headers) */}
-            <div className="flex items-center gap-2 lg:hidden">
-              <label
-                htmlFor="mobile-leaderboard-sort"
-                className="font-mono text-[10px] uppercase tracking-wider text-[#8B95A5]"
-              >
-                Sort
-              </label>
-              <select
-                id="mobile-leaderboard-sort"
-                value={sortColumn}
-                onChange={(e) => {
-                  const nextCol = e.target.value as SortColumn;
-                  setSortColumn(nextCol);
-                  setSortDirection(
-                    nextCol === "symbol" || nextCol === "regime" ? "asc" : "desc"
-                  );
-                }}
-                className="border border-[#28313E] bg-[#10141B] px-2.5 py-1 font-sans text-xs text-[#F4F1EA] focus:border-[#F4F1EA]/50 focus:outline-none"
-              >
-                <option value="profitOverhangSupplyPct">
-                  In-Profit Overhang %
-                </option>
-                <option value="underwaterResistanceSupplyPct">
-                  Underwater Wall %
-                </option>
-                <option value="liquidityUsd">Liquidity</option>
-                <option value="volume24hUsd">24h Volume</option>
-                <option value="priceUsd">Spot Price</option>
-                <option value="regime">Regime</option>
-                <option value="symbol">Token (A–Z)</option>
-              </select>
-              <button
-                type="button"
-                onClick={() =>
-                  setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"))
-                }
-                aria-label={`Sort direction: ${
-                  sortDirection === "asc" ? "ascending" : "descending"
-                }`}
-                className="inline-flex h-[28px] w-[28px] items-center justify-center border border-[#28313E] bg-[#10141B] text-[#F4F1EA] hover:border-[#F4F1EA]/40"
-              >
-                {sortDirection === "asc" ? (
-                  <ArrowUp className="h-3.5 w-3.5" />
-                ) : (
-                  <ArrowDown className="h-3.5 w-3.5" />
-                )}
-              </button>
-            </div>
+            {quickView !== "DEFAULT" ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#1D232C] pt-2 font-mono text-[11px] text-[#8B95A5]">
+                <span>
+                  {quickView === "RISKIEST_OVERHANG"
+                    ? "Quick view active: ranked by heaviest in-profit whale overhang × overhang-to-liquidity pressure."
+                    : "Quick view active: ranked by healthiest accumulation regime, highest GT Score, and lowest overhang pressure."}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setQuickView("DEFAULT")}
+                  className="text-[#CBD5E1] underline underline-offset-4 hover:text-[#F4F1EA]"
+                >
+                  Reset view
+                </button>
+              </div>
+            ) : null}
           </div>
 
           {/* Non-blocking Refresh Warning if we have live rows but a subsequent refresh failed */}
@@ -2126,7 +2356,7 @@ export function LeaderboardObservatory() {
                             <span>Token</span>
                             <SortIcon
                               column="symbol"
-                              activeColumn={sortColumn}
+                              activeColumn={activeSortColumn}
                               direction={sortDirection}
                             />
                           </button>
@@ -2151,7 +2381,7 @@ export function LeaderboardObservatory() {
                             <span>Spot Price</span>
                             <SortIcon
                               column="priceUsd"
-                              activeColumn={sortColumn}
+                              activeColumn={activeSortColumn}
                               direction={sortDirection}
                             />
                           </button>
@@ -2176,7 +2406,7 @@ export function LeaderboardObservatory() {
                             <span>Liquidity</span>
                             <SortIcon
                               column="liquidityUsd"
-                              activeColumn={sortColumn}
+                              activeColumn={activeSortColumn}
                               direction={sortDirection}
                             />
                           </button>
@@ -2201,7 +2431,7 @@ export function LeaderboardObservatory() {
                             <span>24h Volume</span>
                             <SortIcon
                               column="volume24hUsd"
-                              activeColumn={sortColumn}
+                              activeColumn={activeSortColumn}
                               direction={sortDirection}
                             />
                           </button>
@@ -2228,7 +2458,7 @@ export function LeaderboardObservatory() {
                             <span>In-Profit Overhang %</span>
                             <SortIcon
                               column="profitOverhangSupplyPct"
-                              activeColumn={sortColumn}
+                              activeColumn={activeSortColumn}
                               direction={sortDirection}
                             />
                           </button>
@@ -2255,7 +2485,7 @@ export function LeaderboardObservatory() {
                             <span>Underwater Wall %</span>
                             <SortIcon
                               column="underwaterResistanceSupplyPct"
-                              activeColumn={sortColumn}
+                              activeColumn={activeSortColumn}
                               direction={sortDirection}
                             />
                           </button>
@@ -2280,7 +2510,7 @@ export function LeaderboardObservatory() {
                             <span>Regime</span>
                             <SortIcon
                               column="regime"
-                              activeColumn={sortColumn}
+                              activeColumn={activeSortColumn}
                               direction={sortDirection}
                             />
                           </button>
@@ -2326,6 +2556,19 @@ export function LeaderboardObservatory() {
                                     {dexLabel ? (
                                       <span className="border border-[#1D232C] bg-[#090B0E] px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#8B95A5]">
                                         {dexLabel}
+                                      </span>
+                                    ) : null}
+                                    {row.gtScore !== null ? (
+                                      <span
+                                        title={`CoinGecko / GeckoTerminal composite GT Score: ${row.gtScore.toFixed(1)} / 100`}
+                                        className={`inline-flex items-center gap-1 border px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${getGtScoreBadgeTone(
+                                          row.gtScore
+                                        )}`}
+                                      >
+                                        <span className="opacity-80">GT Score</span>
+                                        <strong className="font-semibold">
+                                          {Math.round(row.gtScore)}
+                                        </strong>
                                       </span>
                                     ) : null}
                                     {row.isIlliquidOrSuspectedSpoof ? (
@@ -2534,6 +2777,19 @@ export function LeaderboardObservatory() {
                                 {dexLabel ? (
                                   <span className="border border-[#1D232C] bg-[#090B0E] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[#8B95A5]">
                                     {dexLabel}
+                                  </span>
+                                ) : null}
+                                {row.gtScore !== null ? (
+                                  <span
+                                    title={`CoinGecko / GeckoTerminal composite GT Score: ${row.gtScore.toFixed(1)} / 100`}
+                                    className={`inline-flex items-center gap-1 border px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${getGtScoreBadgeTone(
+                                      row.gtScore
+                                    )}`}
+                                  >
+                                    <span className="opacity-80">GT Score</span>
+                                    <strong className="font-semibold">
+                                      {Math.round(row.gtScore)}
+                                    </strong>
                                   </span>
                                 ) : null}
                                 {row.isIlliquidOrSuspectedSpoof ? (

@@ -209,6 +209,25 @@ const numericNullableSchema = z.preprocess((val) => {
   return null;
 }, z.number().nullable());
 
+export function parseDeveloperHoldingPercentage(val: unknown): number | null {
+  if (val === null || val === undefined) return null;
+  if (typeof val === "number") {
+    return Number.isFinite(val) && val >= 0 ? val : null;
+  }
+  if (typeof val === "string") {
+    const cleaned = val.trim().replace(/%$/, "").trim();
+    if (!cleaned) return null;
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  }
+  return null;
+}
+
+const developerHoldingPercentageSchema = z.preprocess(
+  parseDeveloperHoldingPercentage,
+  z.number().nullable()
+);
+
 const numericDefaultZeroSchema = z.preprocess((val) => {
   if (val === null || val === undefined || val === "") return 0;
   if (typeof val === "number") return Number.isFinite(val) ? val : 0;
@@ -467,6 +486,7 @@ const tokenInfoResponseSchema = z.object({
           .optional(),
         mint_authority: stringNullableSchema.optional(),
         freeze_authority: stringNullableSchema.optional(),
+        developer_holding_percentage: developerHoldingPercentageSchema.optional(),
       })
       .passthrough(),
   }),
@@ -668,6 +688,7 @@ const megafilterPoolItemSchema = z
         volume_usd: timeframeMetricsSchema,
         price_change_percentage: timeframeMetricsSchema,
         last_trade_timestamp: numericNullableSchema.optional(),
+        gt_score: numericNullableSchema.optional(),
       })
       .passthrough(),
     relationships: z
@@ -693,6 +714,7 @@ const includedTokenItemSchema = z
         decimals: numericNullableSchema.optional(),
         image_url: stringNullableSchema.optional(),
         coingecko_coin_id: stringNullableSchema.optional(),
+        gt_score: numericNullableSchema.optional(),
       })
       .passthrough(),
   })
@@ -731,6 +753,7 @@ function indexIncludedResources(included: Array<Record<string, unknown>> | undef
           decimals: t.attributes.decimals ?? null,
           imageUrl: t.attributes.image_url ?? null,
           coingeckoCoinId: t.attributes.coingecko_coin_id ?? null,
+          gtScore: t.attributes.gt_score ?? null,
         });
       }
     } else if (item.type === "dex") {
@@ -1155,22 +1178,11 @@ export async function getTokenHoldersChart(
 }
 
 /**
- * 4. GET /onchain/networks/solana/tokens/{addr}/info
+ * Normalizes a raw CoinGecko `/onchain/networks/solana/tokens/{addr}/info` payload.
+ * Exported for deterministic schema & field-parsing tests.
  */
-export async function getTokenInfo(
-  tokenAddress: string,
-  options?: { bypassCache?: boolean }
-): Promise<TokenInfoResult> {
-  const pathPrefix = "/onchain/networks/solana/tokens";
-  const addr = assertSolanaAddress(tokenAddress, "token address", `${pathPrefix}/{addr}/info`);
-
-  const raw = await fetchCoinGeckoJson({
-    path: `${pathPrefix}/${encodeURIComponent(addr)}/info`,
-    ttlMs: CACHE_TTL_MS.TOKEN_INFO,
-    schema: tokenInfoResponseSchema,
-    bypassCache: options?.bypassCache,
-  });
-
+export function parseTokenInfoResponse(rawPayload: unknown): TokenInfoResult {
+  const raw = tokenInfoResponseSchema.parse(rawPayload);
   const a = raw.data.attributes;
   return {
     address: a.address,
@@ -1214,7 +1226,28 @@ export async function getTokenInfo(
       : null,
     mintAuthority: a.mint_authority ?? null,
     freezeAuthority: a.freeze_authority ?? null,
+    developerHoldingPercentage: a.developer_holding_percentage ?? null,
   };
+}
+
+/**
+ * 4. GET /onchain/networks/solana/tokens/{addr}/info
+ */
+export async function getTokenInfo(
+  tokenAddress: string,
+  options?: { bypassCache?: boolean }
+): Promise<TokenInfoResult> {
+  const pathPrefix = "/onchain/networks/solana/tokens";
+  const addr = assertSolanaAddress(tokenAddress, "token address", `${pathPrefix}/{addr}/info`);
+
+  const raw = await fetchCoinGeckoJson({
+    path: `${pathPrefix}/${encodeURIComponent(addr)}/info`,
+    ttlMs: CACHE_TTL_MS.TOKEN_INFO,
+    schema: tokenInfoResponseSchema,
+    bypassCache: options?.bypassCache,
+  });
+
+  return parseTokenInfoResponse(raw);
 }
 
 /**
@@ -1477,6 +1510,7 @@ export async function getMegafilterPools(options?: {
       volumeUsd: a.volume_usd,
       priceChangePercentage: a.price_change_percentage,
       lastTradeTimestamp: a.last_trade_timestamp ?? null,
+      gtScore: a.gt_score ?? null,
     };
   });
 
