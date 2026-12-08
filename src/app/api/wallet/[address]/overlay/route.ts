@@ -1,5 +1,4 @@
 import { connection, NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import {
   CoinGeckoApiError,
   getTokenOverview,
@@ -16,7 +15,7 @@ import {
 import {
   classifyHolderAccountsOnchain,
   getWalletSplTokenBalance,
-  parseSolanaPublicKey,
+  solanaMintAddressSchema,
   solscanAccountUrl,
   solscanTokenUrl,
 } from "@/lib/solana-rpc";
@@ -27,39 +26,30 @@ import {
 } from "@/lib/api-utils";
 import { enforceApiRateLimit } from "@/lib/rate-limit";
 
-const solanaPubkeySchema = z
-  .string()
-  .trim()
-  .min(32, "Solana address must be at least 32 characters")
-  .max(44, "Solana address must be at most 44 characters")
-  .refine((val) => parseSolanaPublicKey(val) !== null, {
-    message: "Invalid Solana base58 public key",
-  });
-
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ address: string }> }
 ): Promise<NextResponse> {
   await connection();
 
-  const rateLimited = enforceApiRateLimit(request);
+  const rateLimited = await enforceApiRateLimit(request);
   if (rateLimited) return rateLimited;
 
   const { address: rawWallet } = await context.params;
   const rawToken = request.nextUrl.searchParams.get("token") ?? "";
 
-  const parsedWallet = solanaPubkeySchema.safeParse(rawWallet);
+  const parsedWallet = solanaMintAddressSchema.safeParse(rawWallet);
   if (!parsedWallet.success) {
     return NextResponse.json(
       {
         error: "INVALID_ADDRESS",
         message: "Invalid Solana wallet address.",
       },
-      { status: 400 }
+      { status: 400, headers: { "Cache-Control": "no-store" } }
     );
   }
 
-  const parsedToken = solanaPubkeySchema.safeParse(rawToken);
+  const parsedToken = solanaMintAddressSchema.safeParse(rawToken);
   if (!parsedToken.success) {
     return NextResponse.json(
       {
@@ -67,7 +57,7 @@ export async function GET(
         message:
           "Missing or invalid `token` query parameter. Provide a valid Solana token mint address.",
       },
-      { status: 400 }
+      { status: 400, headers: { "Cache-Control": "no-store" } }
     );
   }
 

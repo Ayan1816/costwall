@@ -1,5 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { parseSolanaMintAddress } from "@/lib/solana-rpc";
 import { EmbedWallClient } from "@/components/EmbedWallClient";
 
 export const metadata: Metadata = {
@@ -27,7 +29,11 @@ async function EmbedWallLoader({
 }) {
   const { address } = await params;
   const decoded = safeDecodeAddress(address);
-  return <EmbedWallClient key={decoded} address={decoded} />;
+  const validMint = parseSolanaMintAddress(decoded);
+  if (!validMint) {
+    notFound();
+  }
+  return <EmbedWallClient key={validMint} address={validMint} />;
 }
 
 function EmbedWallShellFallback() {

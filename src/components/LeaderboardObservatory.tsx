@@ -40,6 +40,10 @@ import {
   type SearchTokenRow,
 } from "@/lib/api-types";
 import {
+  compareSafestStructureRows,
+  findDuplicateSymbols,
+} from "@/lib/costwall-math";
+import {
   formatCompactUsd,
   formatPct,
   formatSignedPct,
@@ -247,38 +251,6 @@ function computeRiskiestOverhangScore(row: LeaderboardTokenRow): number {
   const exitRegimeBonus =
     row.regime.classification === "Retail Exit-Liquidity" ? 15 : 0;
   return overhangPct * (1 + ratio) + exitRegimeBonus;
-}
-
-function computeSafestStructureScore(row: LeaderboardTokenRow): number {
-  const healthyScore = Number.isFinite(
-    row.regime.normalizedScores.healthyAccumulation
-  )
-    ? row.regime.normalizedScores.healthyAccumulation
-    : 0;
-  const gtComponent =
-    row.gtScore !== null && Number.isFinite(row.gtScore)
-      ? row.gtScore * 0.5
-      : 25;
-  const lockedComponent =
-    row.lockedLiquidityPercentage !== null &&
-    Number.isFinite(row.lockedLiquidityPercentage)
-      ? row.lockedLiquidityPercentage * 0.2
-      : 0;
-  const overhangPenalty = Number.isFinite(row.profitOverhangSupplyPct)
-    ? Math.max(0, row.profitOverhangSupplyPct)
-    : 0;
-  const ratioPenalty =
-    row.overhangToLiquidityRatio !== null &&
-    Number.isFinite(row.overhangToLiquidityRatio)
-      ? Math.min(10, Math.max(0, row.overhangToLiquidityRatio)) * 6
-      : 0;
-  return (
-    healthyScore +
-    gtComponent +
-    lockedComponent -
-    overhangPenalty -
-    ratioPenalty
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1109,32 +1081,7 @@ export function LeaderboardObservatory() {
       }
 
       if (quickView === "SAFEST_STRUCTURE") {
-        const aInsufficient =
-          a.regime.classification === "Insufficient Data" ||
-          a.isIlliquidOrSuspectedSpoof
-            ? 1
-            : 0;
-        const bInsufficient =
-          b.regime.classification === "Insufficient Data" ||
-          b.isIlliquidOrSuspectedSpoof
-            ? 1
-            : 0;
-        if (aInsufficient !== bInsufficient) {
-          return aInsufficient - bInsufficient;
-        }
-        const aHealthy =
-          a.regime.classification === "Healthy Accumulation" ? 0 : 1;
-        const bHealthy =
-          b.regime.classification === "Healthy Accumulation" ? 0 : 1;
-        if (aHealthy !== bHealthy) {
-          return aHealthy - bHealthy;
-        }
-        const safetyDiff =
-          computeSafestStructureScore(b) - computeSafestStructureScore(a);
-        if (Math.abs(safetyDiff) > 1e-6) return safetyDiff;
-        const gtCmp = compareNullableNumbers(a.gtScore, b.gtScore, "desc");
-        if (gtCmp !== 0) return gtCmp;
-        return compareNullableNumbers(a.liquidityUsd, b.liquidityUsd, "desc");
+        return compareSafestStructureRows(a, b);
       }
 
       // Keep tokens with real priced-whale coverage ranked above Insufficient Data / spoof rows
@@ -1226,6 +1173,16 @@ export function LeaderboardObservatory() {
 
     return sorted;
   }, [leaderboard.tokens, quickView, regimeFilter, sortColumn, sortDirection]);
+
+  const duplicateLeaderboardSymbols = useMemo(
+    () => findDuplicateSymbols(leaderboard.tokens),
+    [leaderboard.tokens]
+  );
+
+  const duplicateSearchSymbols = useMemo(
+    () => findDuplicateSymbols(searchState.results),
+    [searchState.results]
+  );
 
   const availableRegimeFilters = useMemo<RegimeFilter[]>(() => {
     const base: RegimeFilter[] = ["ALL", ...CORE_REGIME_FILTERS];
@@ -1936,6 +1893,16 @@ export function LeaderboardObservatory() {
                                 <span className="font-sans text-sm font-semibold text-[#F4F1EA]">
                                   {item.symbol}
                                 </span>
+                                {duplicateSearchSymbols.has(
+                                  item.symbol.trim().toUpperCase()
+                                ) ? (
+                                  <span
+                                    title={`Duplicate ticker — Solana mint: ${item.address}`}
+                                    className="rounded-xs border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[#FBBF24]"
+                                  >
+                                    {shortenAddress(item.address, 4, 4)}
+                                  </span>
+                                ) : null}
                                 {dexLabel ? (
                                   <span className="border border-[#1D232C] bg-[#090B0E] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[#8B95A5]">
                                     {dexLabel}
@@ -2106,7 +2073,7 @@ export function LeaderboardObservatory() {
                     type="button"
                     aria-pressed={quickView === "SAFEST_STRUCTURE"}
                     onClick={() => handleQuickViewToggle("SAFEST_STRUCTURE")}
-                    title="Rank tokens by healthiest accumulation structure, highest GT Score, and lowest overhang-to-liquidity pressure"
+                    title="Rank tokens by healthiest HIGH/MEDIUM-confidence accumulation structure, highest GT Score, and lowest overhang pressure (LOW confidence and below-gate tokens are ranked down)"
                     className={`inline-flex items-center gap-1.5 border px-2.5 py-1 font-sans text-xs font-medium transition-colors ${
                       quickView === "SAFEST_STRUCTURE"
                         ? "border-[#10B981]/65 bg-[#10B981]/15 text-[#34D399]"
@@ -2244,7 +2211,7 @@ export function LeaderboardObservatory() {
                 <span>
                   {quickView === "RISKIEST_OVERHANG"
                     ? "Quick view active: ranked by heaviest in-profit whale overhang × overhang-to-liquidity pressure."
-                    : "Quick view active: ranked by healthiest accumulation regime, highest GT Score, and lowest overhang pressure."}
+                    : "Quick view active: ranked by HIGH/MEDIUM-confidence accumulation structure, GT Score, and low overhang pressure (LOW confidence & below-gate tokens ranked down)."}
                 </span>
                 <button
                   type="button"
@@ -2521,6 +2488,10 @@ export function LeaderboardObservatory() {
                     <tbody className="divide-y divide-[#1D232C]">
                       {visibleTokens.map((row) => {
                         const dexLabel = formatDexBadge(row.dexName, row.dexId);
+                        const isDuplicateTicker =
+                          duplicateLeaderboardSymbols.has(
+                            row.symbol.trim().toUpperCase()
+                          );
                         const overhangBarWidth = computeBarWidthPct(
                           row.profitOverhangSupplyPct,
                           wallScaleMax
@@ -2553,6 +2524,14 @@ export function LeaderboardObservatory() {
                                     <span className="font-sans text-sm font-semibold text-[#F4F1EA] group-hover:underline group-hover:decoration-[#8B95A5] group-hover:underline-offset-4">
                                       {row.symbol}
                                     </span>
+                                    {isDuplicateTicker ? (
+                                      <span
+                                        title={`Duplicate ticker — Solana mint: ${row.address}`}
+                                        className="rounded-xs border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[#FBBF24]"
+                                      >
+                                        {shortenAddress(row.address, 4, 4)}
+                                      </span>
+                                    ) : null}
                                     {dexLabel ? (
                                       <span className="border border-[#1D232C] bg-[#090B0E] px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#8B95A5]">
                                         {dexLabel}
@@ -2747,6 +2726,9 @@ export function LeaderboardObservatory() {
                 <div className="divide-y divide-[#1D232C] lg:hidden">
                   {visibleTokens.map((row) => {
                     const dexLabel = formatDexBadge(row.dexName, row.dexId);
+                    const isDuplicateTicker = duplicateLeaderboardSymbols.has(
+                      row.symbol.trim().toUpperCase()
+                    );
                     const overhangBarWidth = computeBarWidthPct(
                       row.profitOverhangSupplyPct,
                       wallScaleMax
@@ -2774,6 +2756,14 @@ export function LeaderboardObservatory() {
                                 <span className="font-sans text-sm font-semibold text-[#F4F1EA]">
                                   {row.symbol}
                                 </span>
+                                {isDuplicateTicker ? (
+                                  <span
+                                    title={`Duplicate ticker — Solana mint: ${row.address}`}
+                                    className="rounded-xs border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[#FBBF24]"
+                                  >
+                                    {shortenAddress(row.address, 4, 4)}
+                                  </span>
+                                ) : null}
                                 {dexLabel ? (
                                   <span className="border border-[#1D232C] bg-[#090B0E] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[#8B95A5]">
                                     {dexLabel}

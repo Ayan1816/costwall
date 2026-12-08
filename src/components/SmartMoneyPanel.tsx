@@ -13,6 +13,7 @@ import {
 import {
   Activity,
   AlertCircle,
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -40,6 +41,12 @@ import {
   parseQuoteSymbolFromPoolName,
   shortenAddress,
 } from "@/lib/format";
+import {
+  formatSpoofSafeCompactUsd,
+  formatSpoofSafeSignedUsd,
+  formatSpoofSafeUsdPrice,
+  shouldSuppressSpoofUsd,
+} from "@/lib/spoof-suppression";
 
 export interface SmartMoneyPanelProps {
   tokenSymbol: string;
@@ -370,6 +377,8 @@ export function SmartMoneyPanel({
 
   const trajectory = holdersChart.trajectory;
   const metrics = topTraders.metrics;
+  const suppressUsd = shouldSuppressSpoofUsd(poolIntegrity);
+  const isSuspectedSpoof = Boolean(poolIntegrity?.isSuspectedSpoof);
 
   // Prepare sorted holder trajectory chart data
   const chartData = useMemo<HolderChartDatum[]>(() => {
@@ -614,14 +623,26 @@ export function SmartMoneyPanel({
             Top-50 Net Realized PnL
           </div>
           <div
-            className={`mt-1.5 font-mono text-xl font-medium tabular-nums sm:text-2xl ${pnlTextClass(
-              metrics.netRealizedPnlUsd
-            )}`}
+            className={`mt-1.5 font-mono text-xl font-medium tabular-nums sm:text-2xl ${
+              suppressUsd
+                ? "text-[#A8B2C1]"
+                : pnlTextClass(metrics.netRealizedPnlUsd)
+            }`}
           >
-            {formatSignedUsd(metrics.netRealizedPnlUsd)}
+            {formatSpoofSafeSignedUsd(metrics.netRealizedPnlUsd, poolIntegrity)}
           </div>
-          <div className="mt-1 font-mono text-xs tabular-nums text-[#8B95A5]">
-            {metrics.profitableExitSharePct !== null
+          <div
+            className={`mt-1 font-mono text-xs tabular-nums ${
+              suppressUsd
+                ? isSuspectedSpoof
+                  ? "text-[#F87171]"
+                  : "text-[#FBBF24]"
+                : "text-[#8B95A5]"
+            }`}
+          >
+            {suppressUsd
+              ? "Suspected spoof / low volume"
+              : metrics.profitableExitSharePct !== null
               ? `${formatPct(metrics.profitableExitSharePct, 0)} profitable exit share`
               : "No trader exit data"}
           </div>
@@ -1263,14 +1284,46 @@ export function SmartMoneyPanel({
                 Net Realized PnL
               </span>
               <span
-                className={`font-mono text-xs font-medium tabular-nums ${pnlTextClass(
-                  metrics.netRealizedPnlUsd
-                )}`}
+                className={`font-mono text-xs font-medium tabular-nums ${
+                  suppressUsd
+                    ? "text-[#A8B2C1]"
+                    : pnlTextClass(metrics.netRealizedPnlUsd)
+                }`}
               >
-                {formatSignedUsd(metrics.netRealizedPnlUsd)}
+                {formatSpoofSafeSignedUsd(
+                  metrics.netRealizedPnlUsd,
+                  poolIntegrity
+                )}
               </span>
             </div>
           </div>
+
+          {suppressUsd && (
+            <div
+              role="status"
+              className={`flex items-start gap-2.5 border px-3.5 py-2.5 text-xs leading-relaxed ${
+                isSuspectedSpoof
+                  ? "border-[#EF4444]/40 bg-[#EF4444]/[0.07] text-[#FCA5A5]"
+                  : "border-[#F59E0B]/40 bg-[#F59E0B]/[0.07] text-[#FDE68A]"
+              }`}
+            >
+              <AlertTriangle
+                className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                  isSuspectedSpoof ? "text-[#F87171]" : "text-[#FBBF24]"
+                }`}
+              />
+              <span>
+                <strong className="font-mono uppercase tracking-[0.1em]">
+                  Trader USD PnL &amp; Pricing Suppressed:
+                </strong>{" "}
+                <span className="text-[#CBD5E1]">
+                  Suspected spoof / illiquid pool pricing distorts USD trade totals and
+                  unrealized PnL. Exit ratios, buy/sell tx counts, and remaining token
+                  balances remain live.
+                </span>
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Table Body or Empty State */}
@@ -1462,26 +1515,56 @@ export function SmartMoneyPanel({
 
                         {/* Avg Buy / Avg Sell */}
                         <td className="px-3 py-3.5 text-right align-top font-mono text-xs tabular-nums">
-                          <div className="text-[#F4F1EA]">
-                            <span className="mr-1.5 text-[10px] text-[#8B95A5]">B</span>
-                            {formatUsdPrice(trader.averageBuyPriceUsd)}
-                          </div>
-                          <div className="mt-1 text-[#8B95A5]">
-                            <span className="mr-1.5 text-[10px] text-[#8B95A5]/70">S</span>
-                            {formatUsdPrice(trader.averageSellPriceUsd)}
-                          </div>
+                          {suppressUsd ? (
+                            <>
+                              <div className="text-[#A8B2C1]">
+                                {formatSpoofSafeUsdPrice(
+                                  trader.averageBuyPriceUsd,
+                                  poolIntegrity
+                                )}
+                              </div>
+                              <div className="mt-1 text-[10px] text-[#8B95A5]">
+                                USD suppressed
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="text-[#F4F1EA]">
+                                <span className="mr-1.5 text-[10px] text-[#8B95A5]">B</span>
+                                {formatUsdPrice(trader.averageBuyPriceUsd)}
+                              </div>
+                              <div className="mt-1 text-[#8B95A5]">
+                                <span className="mr-1.5 text-[10px] text-[#8B95A5]/70">S</span>
+                                {formatUsdPrice(trader.averageSellPriceUsd)}
+                              </div>
+                            </>
+                          )}
                         </td>
 
                         {/* Bought vs Sold USD + Exit Progress Bar */}
                         <td className="px-3 py-3.5 text-right align-top">
                           <div className="ml-auto max-w-[210px]">
                             <div className="flex items-center justify-between gap-3 font-mono text-xs tabular-nums">
-                              <span className="text-[#10B981]">
-                                {formatCompactUsd(trader.totalBuyUsd)}
-                              </span>
-                              <span className="text-[#EF4444]">
-                                {formatCompactUsd(trader.totalSellUsd)}
-                              </span>
+                              {suppressUsd ? (
+                                <span className="text-[11px] text-[#A8B2C1]">
+                                  USD Suppressed
+                                </span>
+                              ) : (
+                                <>
+                                  <span className="text-[#10B981]">
+                                    {formatSpoofSafeCompactUsd(
+                                      trader.totalBuyUsd,
+                                      poolIntegrity
+                                    )}
+                                  </span>
+                                  <span className="text-[#EF4444]">
+                                    {formatSpoofSafeCompactUsd(
+                                      trader.totalSellUsd,
+                                      poolIntegrity
+                                    )}
+                                  </span>
+                                </>
+                              )}
                             </div>
                             <div className="mt-1.5 h-1.5 w-full overflow-hidden bg-[#151B24]">
                               <div
@@ -1516,15 +1599,33 @@ export function SmartMoneyPanel({
 
                         {/* Realized PnL */}
                         <td className="px-3 py-3.5 text-right align-top font-mono text-xs font-medium tabular-nums">
-                          <span className={pnlTextClass(trader.realizedPnlUsd)}>
-                            {formatSignedUsd(trader.realizedPnlUsd)}
+                          <span
+                            className={
+                              suppressUsd
+                                ? "text-[#A8B2C1]"
+                                : pnlTextClass(trader.realizedPnlUsd)
+                            }
+                          >
+                            {formatSpoofSafeSignedUsd(
+                              trader.realizedPnlUsd,
+                              poolIntegrity
+                            )}
                           </span>
                         </td>
 
                         {/* Unrealized PnL */}
                         <td className="py-3.5 pl-3 pr-5 text-right align-top font-mono text-xs font-medium tabular-nums">
-                          <span className={pnlTextClass(trader.unrealizedPnlUsd)}>
-                            {formatSignedUsd(trader.unrealizedPnlUsd)}
+                          <span
+                            className={
+                              suppressUsd
+                                ? "text-[#A8B2C1]"
+                                : pnlTextClass(trader.unrealizedPnlUsd)
+                            }
+                          >
+                            {formatSpoofSafeSignedUsd(
+                              trader.unrealizedPnlUsd,
+                              poolIntegrity
+                            )}
                           </span>
                         </td>
                       </tr>

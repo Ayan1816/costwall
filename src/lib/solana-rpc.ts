@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   Connection,
   PublicKey,
@@ -150,6 +151,25 @@ export function parseSolanaPublicKey(address: string): PublicKey | null {
 
 export function isValidSolanaPublicKey(address: string): boolean {
   return parseSolanaPublicKey(address) !== null;
+}
+
+/**
+ * Shared canonical Solana base58 address validator used across API routes,
+ * App Router pages (`/token/[address]`, `/embed/[address]`), and Proxy.
+ */
+export const solanaMintAddressSchema = z
+  .string()
+  .trim()
+  .min(32, "Solana mint address must be at least 32 characters")
+  .max(44, "Solana mint address must be at most 44 characters")
+  .regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, "Invalid Solana base58 mint address")
+  .refine((val) => parseSolanaPublicKey(val) !== null, {
+    message: "Invalid Solana base58 mint address",
+  });
+
+export function parseSolanaMintAddress(raw: string): string | null {
+  const parsed = solanaMintAddressSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
 }
 
 export function isOnCurveSolanaAddress(address: string): boolean | null {

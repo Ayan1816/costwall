@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -11,32 +12,40 @@ import {
   ChevronUp,
   Crosshair,
   Filter,
+  Info,
   ShieldAlert,
   ShieldCheck,
   X,
 } from "lucide-react";
-import type {
-  ExcludedAccountItem,
-  HolderExclusionReason,
-  PricedWhaleItem,
-  TokenObservatoryResponse,
+import {
+  WHALE_UNREALIZED_PNL_METHODOLOGY_NOTE,
+  type ExcludedAccountItem,
+  type HolderExclusionReason,
+  type PricedWhaleItem,
+  type TokenObservatoryResponse,
 } from "@/lib/api-types";
 import {
   formatCompactUsd,
   formatPct,
   formatSignedPct,
-  formatSignedUsd,
   formatTimestampUtc,
   formatTokenAmount,
   formatUsdPrice,
   shortenAddress,
 } from "@/lib/format";
+import {
+  formatSpoofSafeCompactUsd,
+  formatSpoofSafeSignedUsd,
+  formatSpoofSafeUsdPrice,
+  shouldSuppressSpoofUsd,
+} from "@/lib/spoof-suppression";
 
 export interface HolderLedgerProps {
   tokenSymbol: string;
   currentPriceUsd: number | null;
   whales: TokenObservatoryResponse["whales"];
   excludedAccounts: TokenObservatoryResponse["excludedAccounts"];
+  poolIntegrity?: TokenObservatoryResponse["poolIntegrity"];
   highlightedAddresses?: string[];
   onClearHighlight?: () => void;
   onInspectWallet?: (address: string) => void;
@@ -232,10 +241,13 @@ export function HolderLedger({
   currentPriceUsd,
   whales,
   excludedAccounts,
+  poolIntegrity,
   highlightedAddresses,
   onClearHighlight,
   onInspectWallet,
 }: HolderLedgerProps) {
+  const suppressUsd = shouldSuppressSpoofUsd(poolIntegrity);
+  const isSuspectedSpoof = Boolean(poolIntegrity?.isSuspectedSpoof);
   const [activeTab, setActiveTab] = useState<LedgerTab>("whales");
   const [sortKey, setSortKey] = useState<WhaleSortKey>("rank");
   const [sortDir, setSortDir] = useState<SortDirection>("asc");
@@ -396,7 +408,7 @@ export function HolderLedger({
               </span>{" "}
               {filteredPricedWhales.length === 1 ? "whale" : "whales"} in selected
               cost-basis wall bucket
-              {currentPriceUsd !== null && currentPriceUsd > 0 && (
+              {!suppressUsd && currentPriceUsd !== null && currentPriceUsd > 0 && (
                 <span className="ml-2 font-mono text-xs text-[#8B95A5]">
                   (Spot {formatUsdPrice(currentPriceUsd)})
                 </span>
@@ -423,6 +435,35 @@ export function HolderLedger({
                 <span>Clear filter</span>
               </button>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Spoof / Illiquid USD Suppression Notice */}
+      {suppressUsd && (
+        <div
+          role="status"
+          className={`flex items-start gap-3 border px-4 py-3 text-xs leading-relaxed ${
+            isSuspectedSpoof
+              ? "border-[#EF4444]/40 bg-[#EF4444]/[0.07] text-[#FCA5A5]"
+              : "border-[#F59E0B]/40 bg-[#F59E0B]/[0.07] text-[#FDE68A]"
+          }`}
+        >
+          <AlertTriangle
+            className={`mt-0.5 h-4 w-4 shrink-0 ${
+              isSuspectedSpoof ? "text-[#F87171]" : "text-[#FBBF24]"
+            }`}
+          />
+          <div>
+            <span className="font-mono font-semibold uppercase tracking-[0.12em]">
+              USD Valuations &amp; PnL Suppressed —{" "}
+              {isSuspectedSpoof ? "Suspected Spoof Pool" : "Illiquid Pool"}:
+            </span>{" "}
+            <span className="text-[#CBD5E1]">
+              Dollar position values, cost-basis totals, and USD PnL are hidden to prevent
+              inflated spoof valuations. Real onchain supply shares, token balances,
+              transaction counts, and Solana RPC account audits remain active.
+            </span>
           </div>
         </div>
       )}
@@ -573,13 +614,22 @@ export function HolderLedger({
                         />
                       </th>
                       <th className="px-3 py-3 text-right">
-                        <SortButton
-                          label="Unrealized PnL"
-                          sortKey="unrealizedPnlUsd"
-                          activeKey={sortKey}
-                          direction={sortDir}
-                          onSort={handleSort}
-                        />
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <SortButton
+                            label="Unrealized PnL"
+                            sortKey="unrealizedPnlUsd"
+                            activeKey={sortKey}
+                            direction={sortDir}
+                            onSort={handleSort}
+                          />
+                          <span
+                            title={WHALE_UNREALIZED_PNL_METHODOLOGY_NOTE}
+                            aria-label={WHALE_UNREALIZED_PNL_METHODOLOGY_NOTE}
+                            className="inline-flex cursor-help text-[#8B95A5] transition-colors hover:text-[#F4F1EA]"
+                          >
+                            <Info className="h-3 w-3" />
+                          </span>
+                        </div>
                       </th>
                       <th className="px-3 py-3 text-right">
                         <SortButton
@@ -683,8 +733,20 @@ export function HolderLedger({
                                 <span className="font-medium text-[#F4F1EA]">
                                   {formatPct(w.supplyPct, 2)}
                                 </span>
-                                <span className="text-[#8B95A5]">
-                                  {formatCompactUsd(w.currentValueUsd)}
+                                <span
+                                  className={
+                                    suppressUsd ? "text-[#A8B2C1]" : "text-[#8B95A5]"
+                                  }
+                                  title={
+                                    suppressUsd
+                                      ? "USD value suppressed — suspected spoof / illiquid pool"
+                                      : undefined
+                                  }
+                                >
+                                  {formatSpoofSafeCompactUsd(
+                                    w.currentValueUsd,
+                                    poolIntegrity
+                                  )}
                                 </span>
                               </div>
                               <div className="mt-1.5 h-1.5 w-full overflow-hidden bg-[#151B24]">
@@ -707,11 +769,20 @@ export function HolderLedger({
 
                           {/* Avg Buy Price */}
                           <td className="px-3 py-3.5 text-right align-top font-mono text-xs tabular-nums">
-                            <div className="font-medium text-[#F4F1EA]">
-                              {formatUsdPrice(w.averageBuyPriceUsd)}
+                            <div
+                              className={`font-medium ${
+                                suppressUsd ? "text-[#A8B2C1]" : "text-[#F4F1EA]"
+                              }`}
+                            >
+                              {formatSpoofSafeUsdPrice(
+                                w.averageBuyPriceUsd,
+                                poolIntegrity
+                              )}
                             </div>
                             <div className="mt-0.5 text-[10px] text-[#8B95A5]">
-                              Basis {formatCompactUsd(w.costBasisUsd)}
+                              {suppressUsd
+                                ? "USD suppressed"
+                                : `Basis ${formatCompactUsd(w.costBasisUsd)}`}
                             </div>
                           </td>
 
@@ -732,23 +803,45 @@ export function HolderLedger({
                           {/* Unrealized PnL ($ & %) */}
                           <td className="px-3 py-3.5 text-right align-top font-mono text-xs tabular-nums">
                             <div
-                              className={`font-medium ${pnlColorClass(w.unrealizedPnlUsd)}`}
+                              className={`font-medium ${
+                                suppressUsd
+                                  ? "text-[#A8B2C1]"
+                                  : pnlColorClass(w.unrealizedPnlUsd)
+                              }`}
                             >
-                              {formatSignedUsd(w.unrealizedPnlUsd)}
+                              {formatSpoofSafeSignedUsd(
+                                w.unrealizedPnlUsd,
+                                poolIntegrity
+                              )}
                             </div>
-                            <div
-                              className={`mt-0.5 text-[11px] opacity-85 ${pnlColorClass(
-                                w.unrealizedPnlPct
-                              )}`}
-                            >
-                              {formatSignedPct(w.unrealizedPnlPct, 1)}
-                            </div>
+                            {suppressUsd ? (
+                              <div className="mt-0.5 text-[10px] text-[#8B95A5]">
+                                Spoof / illiquid
+                              </div>
+                            ) : (
+                              <div
+                                className={`mt-0.5 text-[11px] opacity-85 ${pnlColorClass(
+                                  w.unrealizedPnlPct
+                                )}`}
+                              >
+                                {formatSignedPct(w.unrealizedPnlPct, 1)}
+                              </div>
+                            )}
                           </td>
 
                           {/* Realized PnL ($) */}
                           <td className="px-3 py-3.5 text-right align-top font-mono text-xs font-medium tabular-nums">
-                            <span className={pnlColorClass(w.realizedPnlUsd)}>
-                              {formatSignedUsd(w.realizedPnlUsd)}
+                            <span
+                              className={
+                                suppressUsd
+                                  ? "text-[#A8B2C1]"
+                                  : pnlColorClass(w.realizedPnlUsd)
+                              }
+                            >
+                              {formatSpoofSafeSignedUsd(
+                                w.realizedPnlUsd,
+                                poolIntegrity
+                              )}
                             </span>
                           </td>
 
@@ -894,16 +987,29 @@ export function HolderLedger({
                                 <span className="text-[#F4F1EA]">
                                   {formatPct(h.percentage, 2)}
                                 </span>
-                                <span className="ml-2 text-[#8B95A5]">
-                                  {formatCompactUsd(valueUsd)}
+                                <span
+                                  className={`ml-2 ${
+                                    suppressUsd ? "text-[#A8B2C1]" : "text-[#8B95A5]"
+                                  }`}
+                                >
+                                  {formatSpoofSafeCompactUsd(valueUsd, poolIntegrity)}
                                 </span>
                               </td>
                               <td className="px-3 py-3 text-right font-mono text-xs tabular-nums text-[#8B95A5]">
                                 {formatTokenAmount(h.amount)} {tokenSymbol}
                               </td>
                               <td className="px-3 py-3 text-right font-mono text-xs tabular-nums">
-                                <span className={pnlColorClass(h.realizedPnlUsd)}>
-                                  {formatSignedUsd(h.realizedPnlUsd)}
+                                <span
+                                  className={
+                                    suppressUsd
+                                      ? "text-[#A8B2C1]"
+                                      : pnlColorClass(h.realizedPnlUsd)
+                                  }
+                                >
+                                  {formatSpoofSafeSignedUsd(
+                                    h.realizedPnlUsd,
+                                    poolIntegrity
+                                  )}
                                 </span>
                               </td>
                               <td className="px-3 py-3 text-right font-mono text-xs tabular-nums">
@@ -1165,8 +1271,12 @@ export function HolderLedger({
                             <div className="font-medium text-[#F4F1EA]">
                               {formatPct(acc.percentage, 2)}
                             </div>
-                            <div className="mt-0.5 text-[#8B95A5]">
-                              {formatCompactUsd(acc.valueUsd)}
+                            <div
+                              className={`mt-0.5 ${
+                                suppressUsd ? "text-[#A8B2C1]" : "text-[#8B95A5]"
+                              }`}
+                            >
+                              {formatSpoofSafeCompactUsd(acc.valueUsd, poolIntegrity)}
                             </div>
                             <div className="mt-0.5 text-[10px] text-[#8B95A5]/80">
                               {formatTokenAmount(acc.amount)} {tokenSymbol}

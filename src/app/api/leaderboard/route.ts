@@ -24,8 +24,8 @@ import {
   COSTWALL_HEURISTIC_DISCLAIMER,
   filterWhaleHolders,
   isExcludedLeaderboardMajorToken,
-  LEADERBOARD_MIN_PRICED_WHALES,
   meetsLeaderboardCoverageGate,
+  MIN_PRICED_WHALE_COUNT,
   rankSearchTokenRows,
   selectPrimaryPool,
   type MarketRegimeLabel,
@@ -51,6 +51,7 @@ const LEADERBOARD_TOKEN_LIMIT = 10;
 const LEADERBOARD_MAX_MEGAFILTER_PAGES = 3;
 const LEADERBOARD_ENRICH_CONCURRENCY = 4;
 const MAX_LEADERBOARD_SEARCH_QUERY_LENGTH = 100;
+const CONTROL_CHAR_REGEX = /[\x00-\x1f\x7f]/;
 
 export interface LeaderboardTokenRow {
   address: string;
@@ -222,7 +223,7 @@ async function enrichLeaderboardCandidate(
         pricedCandidateCount += 1;
       }
     }
-    if (pricedCandidateCount < LEADERBOARD_MIN_PRICED_WHALES) {
+    if (pricedCandidateCount < MIN_PRICED_WHALE_COUNT) {
       return { status: "deferred_low_whales", pool, holders };
     }
   }
@@ -778,10 +779,19 @@ async function handleSearchQuery(query: string): Promise<NextResponse> {
 export async function GET(request: NextRequest): Promise<NextResponse> {
   await connection();
 
-  const rateLimited = enforceApiRateLimit(request);
+  const rateLimited = await enforceApiRateLimit(request);
   if (rateLimited) return rateLimited;
 
   const rawQuery = request.nextUrl.searchParams.get("q");
+  if (rawQuery !== null && CONTROL_CHAR_REGEX.test(rawQuery)) {
+    return NextResponse.json(
+      {
+        error: "INVALID_QUERY",
+        message: "Search query `q` must not contain control characters.",
+      },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
   if (rawQuery !== null && rawQuery.length > MAX_LEADERBOARD_SEARCH_QUERY_LENGTH) {
     return NextResponse.json(
       {

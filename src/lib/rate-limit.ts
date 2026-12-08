@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { Ratelimit } from "@upstash/ratelimit";
+import { Redis } from "@upstash/redis";
 
 export const DEFAULT_RATE_LIMIT_MAX_REQUESTS = 60;
 export const DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000;
@@ -21,6 +23,24 @@ export interface RateLimitDecision {
   remaining: number;
   retryAfterSeconds: number;
   resetAtMs: number;
+}
+
+export interface DistributedRateLimiterLike {
+  limit(identifier: string): Promise<{
+    success: boolean;
+    limit: number;
+    remaining: number;
+    reset: number;
+  }>;
+}
+
+export interface EnforceApiRateLimitOptions {
+  /** In-memory fallback limiter used when Upstash env vars are absent or unreachable. */
+  fallbackLimiter?: SlidingWindowRateLimiter;
+  /** Optional distributed limiter override (primarily for deterministic testing). */
+  distributedLimiter?: DistributedRateLimiterLike | null;
+  /** Optional clock provider (defaults to `Date.now`) for deterministic tests. */
+  now?: () => number;
 }
 
 /**
@@ -203,9 +223,9 @@ export function getClientIp(
 }
 
 /**
- * Shared API sliding-window limiter (60 requests / minute per client IP)
+ * Shared in-memory sliding-window fallback limiter (60 requests / minute per client IP)
  * protecting `/api/leaderboard`, `/api/token/[address]`, and
- * `/api/wallet/[address]/overlay`.
+ * `/api/wallet/[address]/overlay` when Upstash Redis is not configured.
  */
 export const apiRateLimiter = new SlidingWindowRateLimiter({
   limit: DEFAULT_RATE_LIMIT_MAX_REQUESTS,
@@ -213,21 +233,67 @@ export const apiRateLimiter = new SlidingWindowRateLimiter({
   maxTrackedKeys: DEFAULT_RATE_LIMIT_MAX_KEYS,
 });
 
+let cachedUpstashKey: string | null = null;
+let cachedUpstashLimiter: DistributedRateLimiterLike | null = null;
+let hasLoggedMissingUpstashWarning = false;
+let hasLoggedUpstashErrorWarning = false;
+
+export function isUpstashRateLimitConfigured(): boolean {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  return Boolean(url && token);
+}
+
 /**
- * Checks the sliding-window rate limit for an incoming API request.
- * Returns `null` when allowed, or a ready-to-return HTTP 429 `NextResponse`
- * with `Retry-After` and `X-RateLimit-*` headers when exceeded.
+ * Lazily creates and caches the shared Upstash Redis sliding-window rate limiter
+ * when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are set.
+ * Returns `null` (and logs a single process-wide warning) when either env var is absent.
  */
-export function enforceApiRateLimit(
-  request: { headers: Headers },
-  limiter: SlidingWindowRateLimiter = apiRateLimiter
-): NextResponse | null {
-  const clientIp = getClientIp(request);
-  const decision = limiter.check(clientIp);
-  if (decision.allowed) {
+export function getUpstashRateLimiter(): DistributedRateLimiterLike | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+
+  if (!url || !token) {
+    cachedUpstashKey = null;
+    cachedUpstashLimiter = null;
+    if (!hasLoggedMissingUpstashWarning) {
+      hasLoggedMissingUpstashWarning = true;
+      console.warn(
+        "[costwall/rate-limit] UPSTASH_REDIS_REST_URL or UPSTASH_REDIS_REST_TOKEN is not configured; falling back to per-instance in-memory sliding-window rate limiter."
+      );
+    }
     return null;
   }
 
+  const cacheKey = `${url}\0${token}`;
+  if (cachedUpstashLimiter && cachedUpstashKey === cacheKey) {
+    return cachedUpstashLimiter;
+  }
+
+  const redis = new Redis({ url, token });
+  const ratelimit = new Ratelimit({
+    redis,
+    limiter: Ratelimit.slidingWindow(DEFAULT_RATE_LIMIT_MAX_REQUESTS, "60 s"),
+    prefix: "costwall:ratelimit",
+  });
+
+  cachedUpstashKey = cacheKey;
+  cachedUpstashLimiter = ratelimit;
+  return cachedUpstashLimiter;
+}
+
+/**
+ * Resets cached Upstash limiter instances and one-time warning flags.
+ * Intended strictly for deterministic unit tests.
+ */
+export function resetRateLimitStateForTests(): void {
+  cachedUpstashKey = null;
+  cachedUpstashLimiter = null;
+  hasLoggedMissingUpstashWarning = false;
+  hasLoggedUpstashErrorWarning = false;
+}
+
+function buildRateLimitedResponse(decision: RateLimitDecision): NextResponse {
   return NextResponse.json(
     {
       error: "RATE_LIMITED",
@@ -245,4 +311,73 @@ export function enforceApiRateLimit(
       },
     }
   );
+}
+
+/**
+ * Checks the shared API rate limit for an incoming `/api/*` request.
+ * Uses `@upstash/ratelimit` + `@upstash/redis` when `UPSTASH_REDIS_REST_URL` and
+ * `UPSTASH_REDIS_REST_TOKEN` are configured, falling back cleanly to the bounded
+ * in-memory `SlidingWindowRateLimiter` (with a single warning) otherwise.
+ *
+ * Returns `null` when allowed, or a ready-to-return HTTP 429 `NextResponse`
+ * with `Retry-After` and `X-RateLimit-*` headers when exceeded.
+ */
+export async function enforceApiRateLimit(
+  request: { headers: Headers },
+  limiterOrOptions?: SlidingWindowRateLimiter | EnforceApiRateLimitOptions
+): Promise<NextResponse | null> {
+  const clientIp = getClientIp(request);
+
+  // Direct in-memory limiter injection (used by unit tests)
+  if (limiterOrOptions instanceof SlidingWindowRateLimiter) {
+    const decision = limiterOrOptions.check(clientIp);
+    return decision.allowed ? null : buildRateLimitedResponse(decision);
+  }
+
+  const options = limiterOrOptions ?? {};
+  const fallbackLimiter = options.fallbackLimiter ?? apiRateLimiter;
+  const nowFn = options.now ?? Date.now;
+
+  const distributedLimiter =
+    options.distributedLimiter !== undefined
+      ? options.distributedLimiter
+      : getUpstashRateLimiter();
+
+  if (distributedLimiter) {
+    try {
+      const result = await distributedLimiter.limit(clientIp);
+      if (result.success) {
+        return null;
+      }
+
+      const nowMs = nowFn();
+      const resetAtMs = Number.isFinite(result.reset)
+        ? result.reset
+        : nowMs + DEFAULT_RATE_LIMIT_WINDOW_MS;
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((resetAtMs - nowMs) / 1000)
+      );
+
+      return buildRateLimitedResponse({
+        allowed: false,
+        limit: Number.isFinite(result.limit)
+          ? result.limit
+          : DEFAULT_RATE_LIMIT_MAX_REQUESTS,
+        remaining: 0,
+        retryAfterSeconds,
+        resetAtMs,
+      });
+    } catch {
+      if (!hasLoggedUpstashErrorWarning) {
+        hasLoggedUpstashErrorWarning = true;
+        console.warn(
+          "[costwall/rate-limit] Upstash rate limit request failed; falling back to per-instance in-memory sliding-window rate limiter."
+        );
+      }
+    }
+  }
+
+  const decision = fallbackLimiter.check(clientIp);
+  return decision.allowed ? null : buildRateLimitedResponse(decision);
 }

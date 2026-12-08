@@ -10,6 +10,7 @@ import {
   Clock,
   Crosshair,
   Database,
+  Info,
   Loader2,
   RefreshCw,
   Search,
@@ -21,6 +22,7 @@ import {
 import {
   buildWalletOverlayVerdict,
   COSTWALL_HEURISTIC_DISCLAIMER,
+  WHALE_UNREALIZED_PNL_METHODOLOGY_NOTE,
 } from "@/lib/costwall-math";
 import type {
   ApiErrorResponse,
@@ -875,11 +877,31 @@ export function WalletOverlayPanel({
               </div>
             </div>
 
-            <p className="mt-3 font-serif text-lg leading-snug text-[#F4F1EA] sm:text-[21px]">
-              {result.comparison
-                ? buildWalletOverlayVerdict(result.comparison)
-                : result.insight}
-            </p>
+            <div className="mt-3 flex items-start gap-2">
+              <p className="font-serif text-lg leading-snug text-[#F4F1EA] sm:text-[21px]">
+                {result.comparison
+                  ? buildWalletOverlayVerdict(result.comparison)
+                  : result.insight}
+              </p>
+              {result.comparison && (
+                <span className="group relative mt-1 shrink-0">
+                  <button
+                    type="button"
+                    aria-label="How whale unrealized PnL is calculated"
+                    title={WHALE_UNREALIZED_PNL_METHODOLOGY_NOTE}
+                    className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#28313E] bg-[#0B0E13] text-[#8B95A5] transition-colors hover:border-[#F59E0B]/60 hover:text-[#F59E0B] focus:border-[#F59E0B] focus:text-[#F59E0B] focus:outline-none"
+                  >
+                    <Info className="h-3 w-3" />
+                  </button>
+                  <span
+                    role="tooltip"
+                    className="pointer-events-none absolute right-0 top-full z-20 mt-2 hidden w-72 rounded-sm border border-[#28313E] bg-[#090B0E] p-2.5 font-sans text-[11px] leading-relaxed text-[#CBD5E1] shadow-xl group-hover:block group-focus-within:block"
+                  >
+                    {WHALE_UNREALIZED_PNL_METHODOLOGY_NOTE}
+                  </span>
+                </span>
+              )}
+            </div>
           </div>
 
           {/* Visual Whale Supply Percentile Bar */}
@@ -961,7 +983,10 @@ export function WalletOverlayPanel({
                         <>
                           {" "}
                           ·{" "}
-                          <span className="text-[#10B981]">
+                          <span
+                            title={WHALE_UNREALIZED_PNL_METHODOLOGY_NOTE}
+                            className="inline-flex cursor-help items-center gap-1 text-[#10B981] underline decoration-[#10B981]/40 decoration-dotted underline-offset-2"
+                          >
                             {formatSignedUsd(
                               result.comparison.whalesBelowUnrealizedProfitUsd
                             )}{" "}

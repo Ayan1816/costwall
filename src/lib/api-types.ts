@@ -1,5 +1,6 @@
 import {
   COSTWALL_HEURISTIC_DISCLAIMER,
+  WHALE_UNREALIZED_PNL_METHODOLOGY_NOTE,
   type CostWallBucket,
   type CostZone,
   type HolderExclusionReason,
@@ -27,6 +28,7 @@ import type {
 
 export {
   COSTWALL_HEURISTIC_DISCLAIMER,
+  WHALE_UNREALIZED_PNL_METHODOLOGY_NOTE,
   type CostWallBucket,
   type CostZone,
   type HolderExclusionReason,
@@ -53,7 +55,6 @@ export interface ApiErrorResponse {
   error: string;
   message: string;
   retryAfterSeconds?: number | null;
-  endpoint?: string;
 }
 
 export interface DataProvenance {

@@ -35,6 +35,11 @@ import {
   parseQuoteSymbolFromPoolName,
   shortenAddress,
 } from "@/lib/format";
+import {
+  CARD_TOKEN_LOGO_ATTR,
+  exportCardToPngWithFallback,
+  resolveCardLogoUrl,
+} from "@/lib/card-export";
 import { CoinGeckoAttribution } from "@/components/CoinGeckoAttribution";
 
 export interface EmbedStudioModalProps {
@@ -438,6 +443,7 @@ export function EmbedStudioModal({
   const [exportError, setExportError] = useState<string | null>(null);
   const [copiedEmbed, setCopiedEmbed] = useState(false);
   const [previewWidth, setPreviewWidth] = useState(840);
+  const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
 
   const previewViewportRef = useRef<HTMLDivElement | null>(null);
   const exportCardRef = useRef<HTMLDivElement | null>(null);
@@ -528,6 +534,14 @@ export function EmbedStudioModal({
     return `<iframe\n  src="${fullUrl}"\n  title="${safeTitle}"\n  width="100%"\n  height="${embedHeight}"\n  style="border:1px solid #1D232C;border-radius:12px;background:#090B0E;"\n  loading="lazy"\n></iframe>`;
   }, [origin, embedPath, data.token.symbol, embedHeight]);
 
+  const safeLogoUrl = useMemo(
+    () => resolveCardLogoUrl(data.token.imageUrl),
+    [data.token.imageUrl]
+  );
+  const shouldRenderTokenLogo = Boolean(
+    safeLogoUrl && failedLogoUrl !== safeLogoUrl
+  );
+
   const handleExportPng = useCallback(async () => {
     const node = exportCardRef.current;
     if (!node || exportStatus === "exporting") return;
@@ -535,24 +549,20 @@ export function EmbedStudioModal({
     setExportStatus("exporting");
     setExportError(null);
 
-    const baseOptions = {
-      width: CARD_WIDTH,
-      height: CARD_HEIGHT,
-      pixelRatio: 1,
-      cacheBust: true,
-      backgroundColor: "#090B0E",
-      style: {
-        transform: "none",
-      },
-    };
-
     try {
-      let dataUrl: string;
-      try {
-        dataUrl = await toPng(node, baseOptions);
-      } catch {
-        // Fallback retry without cross-origin font CSS inlining if browser restricts stylesheet access
-        dataUrl = await toPng(node, { ...baseOptions, skipFonts: true });
+      const { dataUrl, usedMonogramFallback } =
+        await exportCardToPngWithFallback(node, toPng, {
+          width: CARD_WIDTH,
+          height: CARD_HEIGHT,
+          pixelRatio: 1,
+          backgroundColor: "#090B0E",
+          style: {
+            transform: "none",
+          },
+        });
+
+      if (usedMonogramFallback && safeLogoUrl) {
+        setFailedLogoUrl(safeLogoUrl);
       }
 
       const link = document.createElement("a");
@@ -578,7 +588,7 @@ export function EmbedStudioModal({
           : "Unable to export PNG image in this browser session."
       );
     }
-  }, [data.token.symbol, exportStatus]);
+  }, [data.token.symbol, exportStatus, safeLogoUrl]);
 
   const handleCopyEmbed = useCallback(async () => {
     try {
@@ -768,15 +778,32 @@ export function EmbedStudioModal({
                       {/* Hero Identity + Price + Regime Pill */}
                       <div className="mt-3.5 flex items-center justify-between gap-6">
                         <div className="flex items-center gap-4">
-                          {/* CORS-safe Editorial Monogram Emblem */}
+                          {/* Token Logo with CORS-safe Graceful Fallback to Monogram Initials */}
                           <div
-                            className="flex h-[58px] w-[58px] shrink-0 items-center justify-center rounded-xl border font-serif text-[20px] font-semibold tracking-tight text-[#F4F1EA]"
+                            className="relative flex h-[58px] w-[58px] shrink-0 items-center justify-center overflow-hidden rounded-xl border font-serif text-[20px] font-semibold tracking-tight text-[#F4F1EA]"
                             style={{
                               backgroundColor: "#10141B",
                               borderColor: "#28313E",
                             }}
                           >
-                            {monogram}
+                            <span aria-hidden={shouldRenderTokenLogo}>
+                              {monogram}
+                            </span>
+                            {shouldRenderTokenLogo && safeLogoUrl && (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={safeLogoUrl}
+                                alt={`${data.token.name} logo`}
+                                crossOrigin="anonymous"
+                                referrerPolicy="no-referrer"
+                                {...{ [CARD_TOKEN_LOGO_ATTR]: "true" }}
+                                onError={() => setFailedLogoUrl(safeLogoUrl)}
+                                className="absolute inset-0 h-full w-full object-cover"
+                                style={{
+                                  backgroundColor: "#10141B",
+                                }}
+                              />
+                            )}
                           </div>
                           <div>
                             <div className="flex items-center gap-3">

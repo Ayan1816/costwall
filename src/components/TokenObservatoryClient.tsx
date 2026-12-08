@@ -1398,6 +1398,7 @@ export function TokenObservatoryClient({
           currentPriceUsd={spotPriceUsd}
           whales={whales}
           excludedAccounts={excludedAccounts}
+          poolIntegrity={poolIntegrity}
           highlightedAddresses={highlightedAddresses}
           onClearHighlight={() => setSelectedBucket(null)}
           onInspectWallet={handleInspectWallet}

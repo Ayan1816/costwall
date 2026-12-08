@@ -11,6 +11,9 @@ import type {
 export const COSTWALL_HEURISTIC_DISCLAIMER =
   "All CostWall scores, overhang metrics, resistance walls, percentile rankings, and regime classifications (Healthy Accumulation / Retail Exit-Liquidity / Whale Capitulation) are app-computed heuristics for informational purposes only — not financial advice and not official CoinGecko ratings.";
 
+export const WHALE_UNREALIZED_PNL_METHODOLOGY_NOTE =
+  "Whale unrealized PnL is recomputed as balance × (spot − avg buy price) from CoinGecko top_holders rather than taken directly from CoinGecko's unrealized_pnl_usd field.";
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -144,13 +147,15 @@ export interface SearchRankableRow {
   isIlliquidOrSuspectedSpoof?: boolean;
 }
 
-export const MIN_REGIME_PRICED_WHALE_COUNT = 3;
-export const MIN_REGIME_COST_BASIS_COVERAGE_PCT = 10;
+export const MIN_PRICED_WHALE_COUNT = 3;
+export const MIN_COST_BASIS_COVERAGE_PCT = 15;
 export const MEDIUM_CONFIDENCE_MIN_COVERAGE_PCT = 20;
 export const HIGH_CONFIDENCE_MIN_COVERAGE_PCT = 35;
 
-export const LEADERBOARD_MIN_PRICED_WHALES = 3;
-export const LEADERBOARD_MIN_COVERAGE_PCT = 15;
+export const MIN_REGIME_PRICED_WHALE_COUNT = MIN_PRICED_WHALE_COUNT;
+export const MIN_REGIME_COST_BASIS_COVERAGE_PCT = MIN_COST_BASIS_COVERAGE_PCT;
+export const LEADERBOARD_MIN_PRICED_WHALES = MIN_PRICED_WHALE_COUNT;
+export const LEADERBOARD_MIN_COVERAGE_PCT = MIN_COST_BASIS_COVERAGE_PCT;
 
 export interface PrimaryPoolCandidate {
   poolAddress?: string | null;
@@ -1371,10 +1376,11 @@ export function selectPrimaryPool<T extends PrimaryPoolCandidate>(
 }
 
 /**
- * Default Long-Tail Overhang Leaderboard quality gate: requires an organic
- * (non-spoof/non-illiquid) pool, at least 3 priced non-LP whales, and at least
- * 15% cost-basis supply coverage so the landing table highlights tokens with
- * substantive cost-basis walls rather than Insufficient Data rows.
+ * Shared CostWall coverage quality gate used across both the default Long-Tail
+ * Overhang Leaderboard and `/token/[address]`: requires an organic
+ * (non-spoof/non-illiquid) pool, at least `MIN_PRICED_WHALE_COUNT` (3) priced
+ * non-LP whales, and at least `MIN_COST_BASIS_COVERAGE_PCT` (15%) cost-basis
+ * supply coverage.
  */
 export function meetsLeaderboardCoverageGate(params: {
   pricedWhaleCount: number;
@@ -1386,17 +1392,169 @@ export function meetsLeaderboardCoverageGate(params: {
   if (params.regimeClassification === "Insufficient Data") return false;
   if (
     !Number.isFinite(params.pricedWhaleCount) ||
-    params.pricedWhaleCount < LEADERBOARD_MIN_PRICED_WHALES
+    params.pricedWhaleCount < MIN_PRICED_WHALE_COUNT
   ) {
     return false;
   }
   if (
     !Number.isFinite(params.costBasisCoveragePct) ||
-    params.costBasisCoveragePct < LEADERBOARD_MIN_COVERAGE_PCT
+    params.costBasisCoveragePct < MIN_COST_BASIS_COVERAGE_PCT
   ) {
     return false;
   }
   return true;
+}
+
+/**
+ * Returns the set of normalized (trimmed, uppercase) ticker symbols that appear
+ * more than once in `rows`, so UI tables can disambiguate duplicate symbols with
+ * each token's short Solana mint address right beside the ticker.
+ */
+export function findDuplicateSymbols(
+  rows: ReadonlyArray<{ symbol: string }>
+): Set<string> {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const normalized = row.symbol.trim().toUpperCase();
+    if (!normalized) continue;
+    counts.set(normalized, (counts.get(normalized) ?? 0) + 1);
+  }
+  const duplicates = new Set<string>();
+  for (const [symbol, count] of counts.entries()) {
+    if (count > 1) {
+      duplicates.add(symbol);
+    }
+  }
+  return duplicates;
+}
+
+export interface SafestStructureRankableRow {
+  isIlliquidOrSuspectedSpoof: boolean;
+  pricedWhaleCount: number;
+  costBasisCoveragePct: number;
+  profitOverhangSupplyPct: number;
+  overhangToLiquidityRatio: number | null;
+  gtScore: number | null;
+  lockedLiquidityPercentage: number | null;
+  liquidityUsd: number | null;
+  regime: {
+    classification: MarketRegimeLabel;
+    confidence: RegimeConfidence;
+    normalizedScores: {
+      healthyAccumulation: number;
+    };
+  };
+}
+
+/**
+ * Assigns a reliability tier for the "Safest Structure" leaderboard sort:
+ *  - Tier 0 (eligible for #1): organic pool, meets shared coverage gate
+ *    (>= 3 priced whales & >= 15% coverage), and HIGH or MEDIUM regime confidence.
+ *  - Tier 1 (ranked down): LOW regime confidence (cannot outrank HIGH/MEDIUM rows).
+ *  - Tier 2 (lowest): spoof/illiquid, Insufficient Data, or below-gate coverage.
+ */
+export function getSafestStructureTier(row: SafestStructureRankableRow): number {
+  const belowGate =
+    !Number.isFinite(row.costBasisCoveragePct) ||
+    row.costBasisCoveragePct < MIN_COST_BASIS_COVERAGE_PCT ||
+    !Number.isFinite(row.pricedWhaleCount) ||
+    row.pricedWhaleCount < MIN_PRICED_WHALE_COUNT;
+
+  if (
+    row.isIlliquidOrSuspectedSpoof ||
+    row.regime.classification === "Insufficient Data" ||
+    row.regime.confidence === "INSUFFICIENT_DATA" ||
+    belowGate
+  ) {
+    return 2;
+  }
+
+  if (row.regime.confidence === "LOW") {
+    return 1;
+  }
+
+  return 0;
+}
+
+export function computeSafestStructureScore(
+  row: SafestStructureRankableRow
+): number {
+  const healthyScore = Number.isFinite(
+    row.regime.normalizedScores.healthyAccumulation
+  )
+    ? row.regime.normalizedScores.healthyAccumulation
+    : 0;
+  const gtComponent =
+    row.gtScore !== null && Number.isFinite(row.gtScore)
+      ? row.gtScore * 0.5
+      : 25;
+  const lockedComponent =
+    row.lockedLiquidityPercentage !== null &&
+    Number.isFinite(row.lockedLiquidityPercentage)
+      ? row.lockedLiquidityPercentage * 0.2
+      : 0;
+  const confidenceBonus = row.regime.confidence === "HIGH" ? 10 : 0;
+  const overhangPenalty = Number.isFinite(row.profitOverhangSupplyPct)
+    ? Math.max(0, row.profitOverhangSupplyPct)
+    : 0;
+  const ratioPenalty =
+    row.overhangToLiquidityRatio !== null &&
+    Number.isFinite(row.overhangToLiquidityRatio)
+      ? Math.min(10, Math.max(0, row.overhangToLiquidityRatio)) * 6
+      : 0;
+  return (
+    healthyScore +
+    gtComponent +
+    lockedComponent +
+    confidenceBonus -
+    overhangPenalty -
+    ratioPenalty
+  );
+}
+
+function compareNullableDesc(
+  a: number | null | undefined,
+  b: number | null | undefined
+): number {
+  const aValid = typeof a === "number" && Number.isFinite(a);
+  const bValid = typeof b === "number" && Number.isFinite(b);
+  if (!aValid && !bValid) return 0;
+  if (!aValid) return 1;
+  if (!bValid) return -1;
+  return b - a;
+}
+
+/**
+ * Deterministic comparator for the "Safest Structure" leaderboard quick view.
+ * Ranks down `LOW` confidence tokens (Tier 1) and below-gate / `Insufficient Data`
+ * / spoof tokens (Tier 2) so a low-confidence or under-covered token is never
+ * ranked #1 ahead of a HIGH or MEDIUM confidence qualifying token.
+ */
+export function compareSafestStructureRows(
+  a: SafestStructureRankableRow,
+  b: SafestStructureRankableRow
+): number {
+  const tierDiff = getSafestStructureTier(a) - getSafestStructureTier(b);
+  if (tierDiff !== 0) return tierDiff;
+
+  const aHealthy = a.regime.classification === "Healthy Accumulation" ? 0 : 1;
+  const bHealthy = b.regime.classification === "Healthy Accumulation" ? 0 : 1;
+  if (aHealthy !== bHealthy) return aHealthy - bHealthy;
+
+  const safetyDiff =
+    computeSafestStructureScore(b) - computeSafestStructureScore(a);
+  if (Math.abs(safetyDiff) > 1e-6) return safetyDiff;
+
+  const gtCmp = compareNullableDesc(a.gtScore, b.gtScore);
+  if (gtCmp !== 0) return gtCmp;
+
+  return compareNullableDesc(a.liquidityUsd, b.liquidityUsd);
+}
+
+export function rankSafestStructureRows<T extends SafestStructureRankableRow>(
+  rows: readonly T[]
+): T[] {
+  return [...rows].sort(compareSafestStructureRows);
 }
 
 /**
@@ -1858,7 +2016,7 @@ export function classifyMarketRegime(params: {
     };
   }
 
-  // Strict cost-basis coverage gate: require at least 3 priced whales and 10% coverage
+  // Strict unified cost-basis coverage gate: require at least 3 priced whales and 15% coverage
   const coveragePct =
     params.costBasisCoveragePct !== undefined &&
     Number.isFinite(params.costBasisCoveragePct)
@@ -1866,8 +2024,8 @@ export function classifyMarketRegime(params: {
       : 0;
 
   if (
-    params.pricedWhaleCount < MIN_REGIME_PRICED_WHALE_COUNT ||
-    coveragePct < MIN_REGIME_COST_BASIS_COVERAGE_PCT
+    params.pricedWhaleCount < MIN_PRICED_WHALE_COUNT ||
+    coveragePct < MIN_COST_BASIS_COVERAGE_PCT
   ) {
     return {
       classification: "Insufficient Data",
@@ -1881,7 +2039,7 @@ export function classifyMarketRegime(params: {
       holderTrajectory,
       summary: `Insufficient Data — only ${params.pricedWhaleCount} priced whale${
         params.pricedWhaleCount === 1 ? "" : "s"
-      } (${coveragePct.toFixed(1)}% cost-basis coverage; minimum ${MIN_REGIME_PRICED_WHALE_COUNT} priced whales and ${MIN_REGIME_COST_BASIS_COVERAGE_PCT}% coverage required for regime classification).`,
+      } (${coveragePct.toFixed(1)}% cost-basis coverage; minimum ${MIN_PRICED_WHALE_COUNT} priced whales and ${MIN_COST_BASIS_COVERAGE_PCT}% coverage required for regime classification).`,
       disclaimer: COSTWALL_HEURISTIC_DISCLAIMER,
     };
   }
@@ -1946,7 +2104,7 @@ export function classifyMarketRegime(params: {
   }
 
   // Coverage-gated confidence caps:
-  // - 10% <= coverage < 20%  -> capped at LOW
+  // - 15% <= coverage < 20%  -> capped at LOW
   // - 20% <= coverage < 35%  -> capped at MEDIUM
   // - HIGH allowed ONLY when coverage >= 35% AND availableSignalCount >= 4
   if (coveragePct < MEDIUM_CONFIDENCE_MIN_COVERAGE_PCT) {

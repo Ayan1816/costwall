@@ -1,12 +1,13 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { cacheLife } from "next/cache";
+import { notFound } from "next/navigation";
 import {
   getTokenInfo,
   getTokenOverview,
   isCoinGeckoApiKeyConfigured,
-  isValidSolanaAddress,
 } from "@/lib/coingecko";
+import { parseSolanaMintAddress } from "@/lib/solana-rpc";
 import { TokenObservatoryClient } from "@/components/TokenObservatoryClient";
 
 const DEFAULT_OG_TITLE = "Token Observatory · CostWall";
@@ -28,7 +29,7 @@ async function getCachedTokenMetadataSummary(address: string): Promise<{
   "use cache";
   cacheLife("minutes");
 
-  if (!isCoinGeckoApiKeyConfigured() || !isValidSolanaAddress(address)) {
+  if (!isCoinGeckoApiKeyConfigured() || !parseSolanaMintAddress(address)) {
     return null;
   }
 
@@ -60,9 +61,11 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { address } = await params;
   const decoded = safeDecodeAddress(address);
-  const summary = decoded
-    ? await getCachedTokenMetadataSummary(decoded)
-    : null;
+  const validMint = parseSolanaMintAddress(decoded);
+  if (!validMint) {
+    notFound();
+  }
+  const summary = await getCachedTokenMetadataSummary(validMint);
 
   const symbol = summary?.symbol?.trim() || null;
   const name = summary?.name?.trim() || null;
@@ -80,9 +83,7 @@ export async function generateMetadata({
       : `Live Solana whale cost-basis wall for ${displayTicker} — mapping top-40 in-profit dump overhang, underwater breakeven resistance, wallet entry benchmarking, and transparent heuristic regime signals.`
     : DEFAULT_OG_DESCRIPTION;
 
-  const canonicalPath = decoded
-    ? `/token/${encodeURIComponent(decoded)}`
-    : "/token";
+  const canonicalPath = `/token/${encodeURIComponent(validMint)}`;
 
   return {
     title: pageTitle,
@@ -123,7 +124,11 @@ async function TokenObservatoryLoader({
 }) {
   const { address } = await params;
   const decoded = safeDecodeAddress(address);
-  return <TokenObservatoryClient key={decoded} address={decoded} />;
+  const validMint = parseSolanaMintAddress(decoded);
+  if (!validMint) {
+    notFound();
+  }
+  return <TokenObservatoryClient key={validMint} address={validMint} />;
 }
 
 function TokenObservatoryShellFallback() {

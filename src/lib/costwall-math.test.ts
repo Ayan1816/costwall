@@ -10,19 +10,30 @@ import {
   buildCostWallBuckets,
   buildWalletOverlayVerdict,
   classifyMarketRegime,
+  compareSafestStructureRows,
   computeHolderTrajectoryMetrics,
   computeUserVsWhales,
   computeWeightedWhaleCostBasis,
   COSTWALL_HEURISTIC_DISCLAIMER,
   EXCLUDED_LEADERBOARD_MAJOR_MINTS,
   filterWhaleHolders,
+  findDuplicateSymbols,
+  getSafestStructureTier,
   isExcludedLeaderboardMajorToken,
   KNOWN_SOLANA_BURN_ADDRESSES,
   KNOWN_SOLANA_CEX_ADDRESSES,
   KNOWN_SOLANA_LP_AUTHORITIES,
+  LEADERBOARD_MIN_COVERAGE_PCT,
+  LEADERBOARD_MIN_PRICED_WHALES,
   meetsLeaderboardCoverageGate,
+  MIN_COST_BASIS_COVERAGE_PCT,
+  MIN_PRICED_WHALE_COUNT,
+  MIN_REGIME_COST_BASIS_COVERAGE_PCT,
+  MIN_REGIME_PRICED_WHALE_COUNT,
+  rankSafestStructureRows,
   rankSearchTokenRows,
   selectPrimaryPool,
+  type SafestStructureRankableRow,
 } from "./costwall-math";
 
 function makeHolder(overrides: Partial<TokenHolderRecord> & { address: string }): TokenHolderRecord {
@@ -995,8 +1006,14 @@ describe("classifyMarketRegime — transparent regime classification", () => {
     expect(coverage35FourSignals.confidence).toBe("HIGH");
   });
 
-  it("returns Insufficient Data at 9.99% coverage boundary even with 10 priced whales", () => {
-    const res = classifyMarketRegime({
+  it("returns Insufficient Data below the unified 15% coverage gate (14.99% boundary) even with 10 priced whales", () => {
+    expect(MIN_REGIME_COST_BASIS_COVERAGE_PCT).toBe(MIN_COST_BASIS_COVERAGE_PCT);
+    expect(LEADERBOARD_MIN_COVERAGE_PCT).toBe(MIN_COST_BASIS_COVERAGE_PCT);
+    expect(MIN_COST_BASIS_COVERAGE_PCT).toBe(15);
+    expect(MIN_REGIME_PRICED_WHALE_COUNT).toBe(MIN_PRICED_WHALE_COUNT);
+    expect(LEADERBOARD_MIN_PRICED_WHALES).toBe(MIN_PRICED_WHALE_COUNT);
+
+    const belowGate = classifyMarketRegime({
       topTraders: [
         makeTrader({ address: "T1", totalBuyTokenAmount: 100_000, totalSellTokenAmount: 0, tokenBalance: 100_000 }),
       ],
@@ -1009,10 +1026,44 @@ describe("classifyMarketRegime — transparent regime classification", () => {
       underwaterResistanceSupplyPct: 4,
       overhangToLiquidityRatio: 0.2,
       pricedWhaleCount: 10,
-      costBasisCoveragePct: 9.99,
+      costBasisCoveragePct: 14.99,
     });
-    expect(res.classification).toBe("Insufficient Data");
-    expect(res.confidence).toBe("INSUFFICIENT_DATA");
+    expect(belowGate.classification).toBe("Insufficient Data");
+    expect(belowGate.confidence).toBe("INSUFFICIENT_DATA");
+    expect(
+      meetsLeaderboardCoverageGate({
+        pricedWhaleCount: 10,
+        costBasisCoveragePct: 14.99,
+        isIlliquidOrSuspectedSpoof: false,
+      })
+    ).toBe(false);
+
+    // Exactly at 15% passes BOTH regime gate and leaderboard gate identically
+    const atGate = classifyMarketRegime({
+      topTraders: [
+        makeTrader({ address: "T1", totalBuyTokenAmount: 100_000, totalSellTokenAmount: 0, tokenBalance: 100_000 }),
+      ],
+      holdersChart: makeHolderChart([1_000, 1_200, 1_500]),
+      netBuyVolume24hUsd: 50_000,
+      volume24hUsd: 250_000,
+      poolLiquidityUsd: 200_000,
+      lockedLiquidityPercentage: 90,
+      profitOverhangSupplyPct: 4,
+      underwaterResistanceSupplyPct: 4,
+      overhangToLiquidityRatio: 0.2,
+      pricedWhaleCount: 10,
+      costBasisCoveragePct: 15,
+    });
+    expect(atGate.classification).toBe("Healthy Accumulation");
+    expect(atGate.confidence).toBe("LOW");
+    expect(
+      meetsLeaderboardCoverageGate({
+        pricedWhaleCount: 10,
+        costBasisCoveragePct: 15,
+        isIlliquidOrSuspectedSpoof: false,
+        regimeClassification: atGate.classification,
+      })
+    ).toBe(true);
   });
 });
 
@@ -1330,5 +1381,123 @@ describe("meetsLeaderboardCoverageGate — default top-10 leaderboard quality fi
         regimeClassification: "Insufficient Data",
       })
     ).toBe(false);
+  });
+});
+
+describe("findDuplicateSymbols & Safest Structure ranking", () => {
+  it("identifies duplicate ticker symbols case-insensitively while leaving unique tickers unflagged", () => {
+    const duplicates = findDuplicateSymbols([
+      { symbol: "UBF" },
+      { symbol: "POPCAT" },
+      { symbol: "ubf" },
+      { symbol: "BONK" },
+      { symbol: " UBF " },
+    ]);
+
+    expect(duplicates.has("UBF")).toBe(true);
+    expect(duplicates.has("POPCAT")).toBe(false);
+    expect(duplicates.has("BONK")).toBe(false);
+    expect(duplicates.size).toBe(1);
+  });
+
+  it("ranks down LOW confidence and below-gate tokens so a low-confidence token is never ranked #1 in Safest Structure", () => {
+    const makeRow = (
+      name: string,
+      overrides: Partial<SafestStructureRankableRow>
+    ): SafestStructureRankableRow & { name: string } => ({
+      name,
+      isIlliquidOrSuspectedSpoof: false,
+      pricedWhaleCount: 12,
+      costBasisCoveragePct: 60,
+      profitOverhangSupplyPct: 8,
+      overhangToLiquidityRatio: 0.4,
+      gtScore: 80,
+      lockedLiquidityPercentage: 85,
+      liquidityUsd: 500_000,
+      regime: {
+        classification: "Healthy Accumulation",
+        confidence: "HIGH",
+        normalizedScores: { healthyAccumulation: 75 },
+      },
+      ...overrides,
+    });
+
+    const lowConfSuperficial = makeRow("LowConfZeroOverhang", {
+      costBasisCoveragePct: 16,
+      profitOverhangSupplyPct: 0,
+      overhangToLiquidityRatio: 0,
+      gtScore: 99,
+      lockedLiquidityPercentage: 100,
+      regime: {
+        classification: "Healthy Accumulation",
+        confidence: "LOW",
+        normalizedScores: { healthyAccumulation: 100 },
+      },
+    });
+
+    const belowGateToken = makeRow("BelowGate", {
+      costBasisCoveragePct: 12, // below 15% unified gate
+      pricedWhaleCount: 5,
+      regime: {
+        classification: "Healthy Accumulation",
+        confidence: "MEDIUM",
+        normalizedScores: { healthyAccumulation: 100 },
+      },
+    });
+
+    const highConfHealthy = makeRow("HighConfHealthy", {
+      costBasisCoveragePct: 55,
+      profitOverhangSupplyPct: 12,
+      overhangToLiquidityRatio: 0.6,
+      gtScore: 84,
+      regime: {
+        classification: "Healthy Accumulation",
+        confidence: "HIGH",
+        normalizedScores: { healthyAccumulation: 72 },
+      },
+    });
+
+    const medConfHealthy = makeRow("MedConfHealthy", {
+      costBasisCoveragePct: 28,
+      profitOverhangSupplyPct: 15,
+      overhangToLiquidityRatio: 0.7,
+      gtScore: 78,
+      regime: {
+        classification: "Healthy Accumulation",
+        confidence: "MEDIUM",
+        normalizedScores: { healthyAccumulation: 68 },
+      },
+    });
+
+    const spoofToken = makeRow("SpoofToken", {
+      isIlliquidOrSuspectedSpoof: true,
+      regime: {
+        classification: "Insufficient Data",
+        confidence: "INSUFFICIENT_DATA",
+        normalizedScores: { healthyAccumulation: 0 },
+      },
+    });
+
+    expect(getSafestStructureTier(highConfHealthy)).toBe(0);
+    expect(getSafestStructureTier(medConfHealthy)).toBe(0);
+    expect(getSafestStructureTier(lowConfSuperficial)).toBe(1);
+    expect(getSafestStructureTier(belowGateToken)).toBe(2);
+    expect(getSafestStructureTier(spoofToken)).toBe(2);
+
+    const ranked = rankSafestStructureRows([
+      spoofToken,
+      lowConfSuperficial,
+      belowGateToken,
+      medConfHealthy,
+      highConfHealthy,
+    ]);
+
+    expect(ranked[0].name).toBe("HighConfHealthy");
+    expect(ranked[1].name).toBe("MedConfHealthy");
+    expect(ranked[2].name).toBe("LowConfZeroOverhang");
+    expect(ranked[0].regime.confidence).not.toBe("LOW");
+    expect(compareSafestStructureRows(highConfHealthy, lowConfSuperficial)).toBeLessThan(0);
+    expect(compareSafestStructureRows(medConfHealthy, lowConfSuperficial)).toBeLessThan(0);
+    expect(compareSafestStructureRows(lowConfSuperficial, belowGateToken)).toBeLessThan(0);
   });
 });

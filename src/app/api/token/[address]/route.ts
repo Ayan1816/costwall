@@ -1,5 +1,4 @@
 import { connection, NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import {
   CoinGeckoApiError,
   getPoolDetail,
@@ -20,8 +19,8 @@ import {
   classifyHolderAccountsOnchain,
   getSolanaRpcUrl,
   isValidSolanaPublicKey,
-  parseSolanaPublicKey,
   sanitizeSolanaRpcUrlForDisplay,
+  solanaMintAddressSchema,
   solscanAccountUrl,
   solscanTokenUrl,
 } from "@/lib/solana-rpc";
@@ -33,27 +32,17 @@ import {
 } from "@/lib/api-utils";
 import { enforceApiRateLimit } from "@/lib/rate-limit";
 
-const tokenAddressSchema = z
-  .string()
-  .trim()
-  .min(32, "Solana mint address must be at least 32 characters")
-  .max(44, "Solana mint address must be at most 44 characters")
-  .regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, "Invalid Solana base58 mint address")
-  .refine((val) => parseSolanaPublicKey(val) !== null, {
-    message: "Invalid Solana base58 mint address",
-  });
-
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ address: string }> }
 ): Promise<NextResponse> {
   await connection();
 
-  const rateLimited = enforceApiRateLimit(request);
+  const rateLimited = await enforceApiRateLimit(request);
   if (rateLimited) return rateLimited;
 
   const { address: rawAddress } = await context.params;
-  const parsedAddr = tokenAddressSchema.safeParse(rawAddress);
+  const parsedAddr = solanaMintAddressSchema.safeParse(rawAddress);
 
   if (!parsedAddr.success) {
     return NextResponse.json(

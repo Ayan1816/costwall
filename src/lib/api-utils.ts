@@ -16,7 +16,6 @@ export interface ApiErrorBody {
   error: string;
   message: string;
   retryAfterSeconds?: number | null;
-  endpoint?: string;
 }
 
 export function coinGeckoErrorToResponse(err: unknown): NextResponse<ApiErrorBody> {
@@ -43,7 +42,6 @@ export function coinGeckoErrorToResponse(err: unknown): NextResponse<ApiErrorBod
           {
             error: "NOT_FOUND",
             message: err.userMessage,
-            endpoint: err.endpoint,
           },
           { status: 404 }
         );

@@ -60,6 +60,7 @@ Time-scaled 30-day holder expansion (`12,405 → 18,568`, `+49.7%`), primary DEX
 - Connect **Phantom** or **Solflare** directly via Solana Wallet Adapter, paste any Solana wallet address, or click a live whale/trader wallet pill from the active token's real response for instant 1-click inspection.
 - Queries CoinGecko's live Wallet PnL endpoint (with automatic pagination up to 5 pages for wallets with >100 traded tokens and live `top_holders` fallback) alongside a real-time **Solana RPC SPL balance** check (`getParsedTokenAccountsByOwner`).
 - Plots an amber **`YOUR ENTRY`** marker directly onto the Cost-Basis Wall chart and computes a **supply-weighted percentile ranking** (excluding the inspected wallet from its own peer-whale cohort), rank among priced whales, whale supply/USD sitting cheaper vs. higher than your entry, **`whalesBelowUnrealizedProfitUsd`** (sum of positive unrealized profit of tracked whales bought below your entry), positioning tier (`Early Whale Positioning`, `Mid-Pack Entry`, `Late Entry — Heavy Supply Below`, `Top-Tick Entry — 100% Whale Supply Below`), and a plain-English editorial verdict.
+- **Whale Unrealized PnL Methodology**: Across the Cost-Basis Wall, Whale Ledger, and Wallet Overlay verdict (`whalesBelowUnrealizedProfitUsd`), each tracked whale's unrealized PnL is recomputed as **`balance × (spot − avg buy price)`** from CoinGecko `top_holders` (`amount` and `average_buy_price_usd`) rather than taken directly from CoinGecko's raw `unrealized_pnl_usd` field, ensuring 100% internal consistency with the live spot price and cost-basis buckets.
 - CostWall is read-only: it never requests signatures or sends transactions.
 
 ### 3. Smart-Money Exit vs. Holder Trajectory (`src/components/SmartMoneyPanel.tsx`)
@@ -73,10 +74,10 @@ Time-scaled 30-day holder expansion (`12,405 → 18,568`, `+49.7%`), primary DEX
   - Ranks candidates strictly by: (1) integrity tier — organic pools (`0`) > illiquid non-spoof pools (`1`) > suspected spoof pools (`2`); (2) within suspected spoof pools, higher real 24h volume first, then reserve; (3) within organic/illiquid pools, deeper reported reserve (`reserveInUsd`) first, then higher 24h volume; (4) deterministic ASCII `poolAddress` tie-breaker.
 - **Spoof & Illiquid Quote-Side Depth Guard (`assessPoolIntegrity`)**:
   - Automatically flags low-volume (`< $1,000` 24h volume) or illiquid (`< $1,000` reserve) pools as **`Illiquid Pool`**, and flags severely inflated reserves (`> $1M` reserve with `< $5K` 24h volume, or `>= $50K` reserve with `< $50K` 24h volume and `> 1,000×` reserve-to-volume ratio) or quote-imbalanced pools (`>= $50K` reported reserve paired with `< $1,000` actual quote-side USD reserve on `< $50K` or unavailable 24h volume) as **`Suspected Spoof Pool`**.
-  - Replaces the headline Pool Liquidity readout with **`Actual <Quote> Depth`** (e.g., `Actual SOL Depth` / `Actual USDC Depth` from `quoteTokenLiquidityUsd`, or `Unverified` when absent) while demoting the raw figure to `CoinGecko reported: <reserve>`, suppresses **`Overhang / Liquidity`** to **`N/A` (`Suppressed — spoof reserve`)**, suppresses inflated FDV (`Suppressed` / `Suspected spoof / low volume`) and the inflated Cost-Basis Wall chart (rendering a warning box across the token page, `/embed/[address]`, and exported 1200×675 PNG cards while retaining actual quote-side depth and real 24h volume), suppresses heuristic regime scoring to `Insufficient Data`, demotes spoof/illiquid pools in primary pool selection and search ranking, and stamps a prominent **`SUSPECTED SPOOF / ILLIQUID`** badge inside `/embed/[address]` and exported 1200×675 PNG cards.
-- **Transparent 5-Signal Regime Classification & Strict Cost-Basis Coverage Gate**:
+  - Replaces the headline Pool Liquidity readout with **`Actual <Quote> Depth`** (e.g., `Actual SOL Depth` / `Actual USDC Depth` from `quoteTokenLiquidityUsd`, or `Unverified` when absent) while demoting the raw figure to `CoinGecko reported: <reserve>`, suppresses **`Overhang / Liquidity`** to **`N/A` (`Suppressed — spoof reserve`)**, suppresses inflated FDV (`Suppressed` / `Suspected spoof / low volume`), suppresses inflated USD valuations & PnL across the Cost-Basis Wall, **`HolderLedger.tsx`** (priced whales, unpriced whales, and excluded accounts), and **`SmartMoneyPanel.tsx`** (Top-50 net realized PnL, trader buy/sell USD, and trader realized/unrealized PnL) while retaining actual quote-side depth, real 24h volume, supply shares, and onchain token balances, suppresses heuristic regime scoring to `Insufficient Data`, demotes spoof/illiquid pools in primary pool selection and search ranking, and stamps a prominent **`SUSPECTED SPOOF / ILLIQUID`** badge inside `/embed/[address]` and exported 1200×675 PNG cards.
+- **Transparent 5-Signal Regime Classification & Unified Cost-Basis Coverage Gate**:
   - Classifies each token into **`Healthy Accumulation`**, **`Retail Exit-Liquidity`**, or **`Whale Capitulation`** (or **`Insufficient Data`**) with normalized score shares and explicit `HIGH` / `MEDIUM` / `LOW` confidence.
-  - **Strict Coverage Gate**: If `pricedWhaleCount < 3` **OR** `costBasisCoveragePct < 10%`: ALWAYS returns **`Insufficient Data`**. Caps confidence at **`LOW`** when `10% <= coverage < 20%`, **`MEDIUM`** when `20% <= coverage < 35%`, and permits **`HIGH`** ONLY when `coverage >= 35%` **AND** `availableSignalCount >= 4` (with score margin `>= 20`).
+  - **Unified Coverage Gate**: Uses one single shared constant (`MIN_PRICED_WHALE_COUNT = 3`, `MIN_COST_BASIS_COVERAGE_PCT = 15%`) across both the leaderboard and `/token/[address]`. If `pricedWhaleCount < 3` **OR** `costBasisCoveragePct < 15%`: ALWAYS returns **`Insufficient Data`**. Caps confidence at **`LOW`** when `15% <= coverage < 20%`, **`MEDIUM`** when `20% <= coverage < 35%`, and permits **`HIGH`** ONLY when `coverage >= 35%` **AND** `availableSignalCount >= 4` (with score margin `>= 20`).
   - Expandable **5-signal scoring breakdown** showing exact values, points awarded per regime, and rationale for every signal:
     1. **Top Traders Exit Behavior** (up to 35 pts)
     2. **30-Day Holder Trajectory** (up to 25 pts)
@@ -87,13 +88,13 @@ Time-scaled 30-day holder expansion (`12,405 → 18,568`, `+49.7%`), primary DEX
 ### 5. 10/10 Coverage-Gated Long-Tail Overhang Leaderboard & Live Search (`src/components/LeaderboardObservatory.tsx`, `src/components/AppShell.tsx`)
 - **10/10 Coverage-Gated Default Leaderboard**: Scans up to 3 pages of CoinGecko's Solana Megafilter (`checks=good_gt_score`, `include=base_token,dex`), filtering out major wrapped, stablecoin, and LST assets (`WETH`, `WBTC`, `WSOL`, `SOL`, `USDC`, `USDT`, `stSOL`, `jitoSOL`, `mSOL`, `bSOL`, `cbBTC`, `PYUSD`, `USDS`, `USD1` across canonical mints, symbols, and pool pair prefixes) so discovery showcases genuine Solana long-tail tokens.
 - Uses a fast `top_holders` pre-screen and bounded concurrency (`4`) to enrich candidates with the unified `selectPrimaryPool` selector and enforce **`meetsLeaderboardCoverageGate`**: each qualifying default row requires an **organic (non-spoof / non-illiquid) pool**, **≥ 3 priced non-LP whales**, **≥ 15% cost-basis supply coverage**, and a non-`Insufficient Data` regime classification (backfilling with remaining evaluated rows only if fewer than 10 qualify across all 3 pages).
-- Sortable by symbol, spot price, liquidity, 24h volume, profit overhang %, underwater resistance %, or regime, with 1-click **"Riskiest Overhang"** and **"Safest Structure"** quick-view toggle pills, live **`GT Score`** badges per token row/card, and regime filter pills.
+- Sortable by symbol, spot price, liquidity, 24h volume, profit overhang %, underwater resistance %, or regime, with 1-click **"Riskiest Overhang"** and **"Safest Structure"** quick-view toggle pills (ranking down `LOW` confidence and below-gate tokens so low-confidence entries are not ranked #1), live **`GT Score`** badges per token row/card, short-mint (`first 4…last 4`) badges beside duplicate ticker symbols, and regime filter pills.
 - Instant debounced search across both the global header bar and homepage supporting **token symbol, token name, or direct 32–44 character Solana mint address**, deduplicated per mint via `selectPrimaryPool` and ranked by organic 24h DEX volume (boosting CoinGecko-indexed tokens and exact symbol matches) while demoting spoof/illiquid pools (up to 15 results).
 - Default leaderboard responses are cached in-memory for 120s (with in-flight deduplication) and served with HTTP `Cache-Control: public, s-maxage=60, stale-while-revalidate=120` edge cache headers on `/api/leaderboard` and `/api/token/[address]`.
 
 ### 6. Media & Embed Studio + Dynamic SEO (`src/components/EmbedStudioModal.tsx`, `src/app/embed/[address]/page.tsx`)
 - **Live Embeddable `<iframe>` Widget**: Chromeless, self-contained live chart widget served at `/embed/[address]` (`robots: noindex, nofollow`, selectable `420px`, `480px`, or `540px` height presets, live preview, spoof/illiquid alert strip & badge, and copyable HTML snippet).
-- **1-Click 1200×675 X / Twitter Data-Story PNG Card**: Renders a publication-grade 16:9 snapshot (`costwall-<symbol>-card.png`) via `html-to-image` featuring the 10-band Cost-Basis Wall SVG, headline overhang/resistance/basis metrics, regime badge, optional active wallet entry marker & verdict, spoof/illiquid warning badge and `Actual <Quote> Depth` fallback when triggered, CoinGecko Brand Kit logo attribution, and heuristic disclaimer.
+- **1-Click 1200×675 X / Twitter Data-Story PNG Card**: Renders a publication-grade 16:9 snapshot (`costwall-<symbol>-card.png`) via `html-to-image` featuring the real token logo (`imageUrl` with `crossOrigin="anonymous"` and guaranteed fallback to token initials if CORS/network fails), the 10-band Cost-Basis Wall SVG, headline overhang/resistance/basis metrics, regime badge, optional active wallet entry marker & verdict, spoof/illiquid warning badge and `Actual <Quote> Depth` fallback when triggered, CoinGecko Brand Kit logo attribution, and heuristic disclaimer.
 - **Token-Specific OG/Twitter Metadata & Crawlability**:
   - Cached (`"use cache"`, `cacheLife("minutes")`) `generateMetadata` on `/token/[address]` resolves live token symbol/name via `getTokenInfo` (falling back to `getTokenOverview`) to generate token-specific `<title>` (e.g., `CLAUDIA Cost-Basis Wall · CostWall`), description, canonical URL, OpenGraph tags, and Twitter `summary_large_image` metadata referencing the dynamic `1200×630` `/opengraph-image` card (`src/app/opengraph-image.tsx`).
   - **`/robots.txt`** (`src/app/robots.ts`) allows `/`, disallows `/api/` and `/embed/`, and points crawlers to `https://costwall.vercel.app/sitemap.xml`.
@@ -107,7 +108,7 @@ All market, holder, trader, pool, and wallet PnL telemetry is fetched exclusivel
 
 | # | CoinGecko Pro / Analyst Endpoint | Server Wrapper (`src/lib/coingecko.ts`) | Cache TTL | What It Powers |
 |---|---|---|---|---|
-| 1 | `GET /onchain/networks/solana/tokens/{address}/top_holders?holders=40&include_pnl_details=true` | `getTokenTopHolders` | 120s | Top-40 holder balances, supply %, `average_buy_price_usd`, unrealized/realized PnL → Cost-Basis Wall buckets, Whale Ledger, Leaderboard overhang, Wallet Overlay whale benchmark |
+| 1 | `GET /onchain/networks/solana/tokens/{address}/top_holders?holders=40&include_pnl_details=true` | `getTokenTopHolders` | 120s | Top-40 holder balances, supply %, `average_buy_price_usd`, realized PnL → Cost-Basis Wall buckets, Whale Ledger, Leaderboard overhang, Wallet Overlay whale benchmark (whale unrealized PnL is recomputed as `balance × (spot − avg buy price)` rather than taken directly from `unrealized_pnl_usd`) |
 | 2 | `GET /onchain/networks/solana/tokens/{address}/top_traders?traders=50&include_address_label=true` | `getTokenTopTraders` | 120s | Top-50 smart-money traders PnL, average buy/sell prices, exit ratios, 1-click test wallets, and Regime Signal #1 |
 | 3 | `GET /onchain/networks/solana/tokens/{address}/holders_chart?days=30` | `getTokenHoldersChart` | 120s | 30-day holder count trajectory chart, 30d/7d growth metrics, and Regime Signal #2 |
 | 4 | `GET /onchain/networks/solana/tokens/{address}/info` | `getTokenInfo` | 60s | Token metadata, social links, GT score breakdown (surfaced on leaderboard & token masthead), **`developer_holding_percentage`** (`Dev holds X.X%` badge), holder concentration buckets, mint/freeze authority flags, and dynamic `/token/[address]` metadata |
@@ -120,8 +121,8 @@ All market, holder, trader, pool, and wallet PnL telemetry is fetched exclusivel
 ### Server-Only API Key Security & Rate Limiting
 - **`import "server-only"` enforcement**: Both `src/lib/coingecko.ts` and `src/lib/api-utils.ts` import `"server-only"` so Next.js fails the build immediately if any client component attempts to import them.
 - **Private environment secrets**: `COINGECKO_API_KEY` is read solely from `process.env.COINGECKO_API_KEY` inside server Route Handlers (`src/app/api/**`) and server metadata loaders. It is **never** prefixed with `NEXT_PUBLIC_`, never serialized to client bundles, never logged, and never echoed in API error payloads.
-- **Best-effort per-instance API rate limiting (`src/lib/rate-limit.ts`)**: All three API routes (`/api/leaderboard`, `/api/token/[address]`, and `/api/wallet/[address]/overlay`) enforce a bounded in-memory sliding-window limiter (**60 requests/minute per client IP**, capped at 10,000 tracked keys with reverse-proxy IP extraction across `x-forwarded-for`, `x-real-ip`, `cf-connecting-ip`, and `x-vercel-forwarded-for`), returning HTTP `429` (`error: "RATE_LIMITED"`) with `Retry-After`, `X-RateLimit-*`, and `Cache-Control: no-store` headers when exceeded. Because state is held in process memory without an external store, rate limiting is **best-effort per server/serverless instance** rather than globally synchronized across cold starts or horizontally scaled replicas.
-- **Input Hygiene & HTTP Security Headers (`next.config.ts`)**: `/api/leaderboard?q=` rejects search queries exceeding 100 characters with HTTP `400`, `/api/token/[address]` validates canonical Solana base58 mint addresses with HTTP `400` (`Cache-Control: no-store`), and `next.config.ts` sets `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy` globally while applying `X-Frame-Options: SAMEORIGIN` strictly on non-embed routes so `/embed/:path*` remains 100% embeddable in external `<iframe>`s.
+- **Shared distributed API rate limiting (`src/lib/rate-limit.ts`)**: All `/api/*` routes (`/api/leaderboard`, `/api/token/[address]`, and `/api/wallet/[address]/overlay`) enforce shared sliding-window rate limiting (**60 requests/minute per client IP**) via `@upstash/ratelimit` + `@upstash/redis` when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are configured, returning HTTP `429` (`error: "RATE_LIMITED"`) with `Retry-After`, `X-RateLimit-*`, and `Cache-Control: no-store` headers. If Upstash env vars are omitted, CostWall logs a single process-wide warning and falls back cleanly to its bounded in-memory sliding-window limiter (capped at 10,000 tracked keys with reverse-proxy IP extraction across `x-forwarded-for`, `x-real-ip`, `cf-connecting-ip`, and `x-vercel-forwarded-for`).
+- **Input Hygiene, Real 404 Validation & HTTP Security / CSP Headers (`next.config.ts`, `src/proxy.ts`)**: `/api/leaderboard?q=` rejects control characters (`/[\x00-\x1f\x7f]/`) and queries exceeding 100 characters with HTTP `400` (`Cache-Control: no-store`), `/api/token/[address]`, `/token/[address]`, and `/embed/[address]` share the exact same canonical Solana base58 address validator (returning HTTP `400` on the API and a real HTTP `404` via `notFound()` + `src/proxy.ts` on invalid mint pages), API error JSON payloads omit internal upstream `endpoint` paths, and `next.config.ts` sets `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy` globally while enforcing `X-Frame-Options: SAMEORIGIN` + `frame-ancestors 'self';` on normal routes and `frame-ancestors *;` ONLY on `/embed/:path*` so `/embed/*` stays 100% iframe-embeddable.
 - **Zero-Mock-Data Guarantee**: Every chart, leaderboard row, whale position, excluded account, smart-money trader, wallet overlay, and regime score is computed from **100% live CoinGecko Pro API and Solana RPC responses**. CostWall never falls back to hardcoded tokens, synthetic candles, or fabricated wallet entries in production routes or UI; if `COINGECKO_API_KEY` is missing (`503`), unauthorized (`502`), or rate-limited (`429`), the UI renders clean, explicit error or empty states with partial provenance warnings.
 
 ---
@@ -131,7 +132,7 @@ All market, holder, trader, pool, and wallet PnL telemetry is fetched exclusivel
 CostWall pairs CoinGecko's Solana onchain endpoints with direct **Solana mainnet RPC verification** and **Solana Wallet Adapter** integration so non-human protocol vaults never distort whale cost-basis metrics and traders can benchmark their own wallets live:
 
 - **Solana Wallet Adapter (`src/components/WalletProvider.tsx`)**:
-  - Integrates `@solana/wallet-adapter-react`, `@solana/wallet-adapter-react-ui`, and `@solana/wallet-adapter-wallets` with **Phantom** (`PhantomWalletAdapter`) and **Solflare** (`SolflareWalletAdapter`), configured against `NEXT_PUBLIC_SOLANA_RPC_URL` (defaulting to `https://api.mainnet-beta.solana.com`).
+  - Integrates `@solana/wallet-adapter-react`, `@solana/wallet-adapter-react-ui`, `@solana/wallet-adapter-phantom`, and `@solana/wallet-adapter-solflare` with **Phantom** (`PhantomWalletAdapter`) and **Solflare** (`SolflareWalletAdapter`), configured against `NEXT_PUBLIC_SOLANA_RPC_URL` (defaulting to `https://api.mainnet-beta.solana.com`).
   - Uses hydration-safe mounting (`useSyncExternalStore`) for `ConnectWalletButton` and custom editorial hairline styling in `src/app/globals.css`.
 - **Onchain Solana RPC Account Verification (`src/lib/solana-rpc.ts`)**:
   - **Server RPC Precedence & Credential Hygiene**: `getSolanaRpcUrl()` prefers optional server-only `SOLANA_RPC_URL`, then `NEXT_PUBLIC_SOLANA_RPC_URL`, then `https://api.mainnet-beta.solana.com`, and `sanitizeSolanaRpcUrlForDisplay()` strips query parameters and credentials before exposing `rpcEndpoint` in API provenance payloads.
@@ -168,6 +169,11 @@ NEXT_PUBLIC_SOLANA_RPC_URL=https://api.mainnet-beta.solana.com
 
 # Optional — private server-only Solana RPC endpoint (preferred over NEXT_PUBLIC_SOLANA_RPC_URL on the server; credentials stripped from provenance)
 # SOLANA_RPC_URL=https://mainnet.helius-rpc.com/?api-key=your_key_here
+
+# Optional — Upstash Redis REST credentials for shared distributed API rate limiting across /api/*
+# When omitted, CostWall logs a single warning and falls back to the per-instance in-memory limiter.
+UPSTASH_REDIS_REST_URL=
+UPSTASH_REDIS_REST_TOKEN=
 ```
 
 ### 2. Development, Testing & Production Commands
@@ -175,8 +181,8 @@ NEXT_PUBLIC_SOLANA_RPC_URL=https://api.mainnet-beta.solana.com
 # Start local development server (http://localhost:3000)
 npm run dev
 
-# Run Vitest automated test suite (51 passing tests across 5 test files:
-#   33 costwall-math + 4 coingecko + 3 api-hygiene + 7 solana-rpc + 4 rate-limit)
+# Run Vitest automated test suite (71 passing tests across 6 test files:
+#   35 costwall-math + 4 coingecko + 9 api-hygiene + 7 solana-rpc + 8 rate-limit + 8 audit-fixes)
 npm test
 
 # TypeScript strict type checking
@@ -222,6 +228,7 @@ docs/
 public/
 └── coingecko-logo.svg                          # CoinGecko Brand Kit dark-background lockup logo
 src/
+├── proxy.ts                                    # Next.js 16.5 Node.js Proxy validating /token/[address] & /embed/[address] mints for true HTTP 404s
 ├── app/
 │   ├── globals.css                             # Tailwind v4 editorial tokens + Wallet Adapter dark hairline styles
 │   ├── icon.svg                                # Custom CostWall obsidian & emerald/amber/coral cost-wall SVG icon
@@ -253,13 +260,16 @@ src/
     ├── coingecko.ts                            # Server-only CoinGecko Pro/Analyst API client (Zod + 30s–120s TTL cache + retry)
     ├── coingecko.test.ts                       # 4 Vitest unit tests covering developer_holding_percentage & token /info parsing
     ├── coingecko-types.ts                      # Shared normalized CoinGecko TypeScript types
-    ├── costwall-math.ts                        # Holder filter, 10-band bucketing, whalesBelowUnrealizedProfitUsd, selectPrimaryPool, spoof guard & regime
-    ├── costwall-math.test.ts                   # 33 Vitest unit tests covering math, wallet overlay verdict, primary pool selector, spoof guard & gates
-    ├── api-hygiene.test.ts                     # 3 Vitest unit tests covering API HTTP 400 validation & route-scoped security headers
-    ├── solana-rpc.ts                           # Ed25519 curve PDA check, batched RPC classification, SPL balance, RPC URL sanitization & Solscan URLs
+    ├── costwall-math.ts                        # Holder filter, 10-band bucketing, whalesBelowUnrealizedProfitUsd, selectPrimaryPool, unified 15% gate, Safest Structure ranking & regime
+    ├── costwall-math.test.ts                   # 35 Vitest unit tests covering math, wallet overlay verdict, primary pool selector, spoof guard, unified gate & Safest Structure ranking
+    ├── api-hygiene.test.ts                     # 9 Vitest unit tests covering API HTTP 400 validation, control chars, real 404s, CSP headers, error redaction & rate limits
+    ├── audit-fixes.test.ts                     # 8 Vitest unit/SSR tests covering spoof USD suppression, PNG logo CORS fallback, methodology docs & leaner wallet deps
+    ├── solana-rpc.ts                           # Shared base58 validator, Ed25519 curve PDA check, batched RPC classification, SPL balance, RPC URL sanitization & Solscan URLs
     ├── solana-rpc.test.ts                      # 7 Vitest unit tests covering curve checks, RPC batching, timeout fallback & RPC URL sanitization
-    ├── rate-limit.ts                           # Best-effort per-instance sliding-window rate limiter (60 req/min per IP) & proxy IP extraction
-    ├── rate-limit.test.ts                      # 4 Vitest unit tests covering sliding-window enforcement, key eviction, IP extraction & HTTP 429
+    ├── rate-limit.ts                           # Shared Upstash Redis sliding-window limiter (60 req/min per IP) with single-warning in-memory fallback
+    ├── rate-limit.test.ts                      # 8 Vitest unit tests covering Upstash & in-memory enforcement, single-warning fallback, key eviction & HTTP 429
+    ├── spoof-suppression.ts                    # Shared spoof/illiquid USD suppression formatters for HolderLedger & SmartMoneyPanel
+    ├── card-export.ts                          # Safe token logo URL validation & CORS-resilient PNG export fallback ladder
     ├── api-utils.ts                            # Server-only error mapping, concurrency limiter, edge cache headers & attribution
     ├── api-types.ts                            # Client-safe API response contract types
     └── format.ts                               # Editorial price, compact USD, percentage, quote symbol & address formatters
