@@ -5,7 +5,7 @@ import type {
 } from "./coingecko-types";
 
 // ---------------------------------------------------------------------------
-// Compliance disclaimer constant (HACKATHON_RULES.md Rule 3)
+// Compliance disclaimer constant (docs/HACKATHON_RULES.md Rule 3)
 // ---------------------------------------------------------------------------
 
 export const COSTWALL_HEURISTIC_DISCLAIMER =

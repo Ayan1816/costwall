@@ -778,7 +778,7 @@ export function EmbedStudioModal({
                       {/* Hero Identity + Price + Regime Pill */}
                       <div className="mt-3.5 flex items-center justify-between gap-6">
                         <div className="flex items-center gap-4">
-                          {/* Token Logo with CORS-safe Graceful Fallback to Monogram Initials */}
+                          {/* Token Logo loaded via same-origin /api/logo proxy with graceful monogram fallback */}
                           <div
                             className="relative flex h-[58px] w-[58px] shrink-0 items-center justify-center overflow-hidden rounded-xl border font-serif text-[20px] font-semibold tracking-tight text-[#F4F1EA]"
                             style={{

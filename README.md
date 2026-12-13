@@ -8,6 +8,16 @@ CostWall is read-only: it never requests signatures or sends transactions.
 
 ---
 
+## Judge Quick-Start / Demo Flow
+
+1. **Open Leaderboard (`/`)** → toggle **Riskiest Overhang** / **Safest Structure** pills and inspect live `GT Score` badges & regime filters.
+2. **Click any token** → inspect the 10-bucket **Cost-Basis Wall**, weighted whale basis, and **`Dev holds X%`** masthead badge.
+3. **Scroll to "Where Do YOU Stand vs. the Whales?"** → click a 1-click preset whale wallet or paste any Solana address for the live **You vs. Whales** overlay & Solana RPC balance.
+4. **Inspect Smart-Money & Ledger** → expand the 5-signal heuristic regime breakdown, 30-day holder trajectory, top-50 smart-money exits, and excluded LP/PDA audit tab.
+5. **Open Embed & Export Card** → export a 1200×675 X / Twitter PNG data-story card (with real proxied token logo) or copy the live `<iframe>` widget snippet.
+
+---
+
 ## Executive Thesis
 
 **Price charts show *what* happened. CostWall maps *where the top-40 non-LP whales actually bought* — revealing in-profit dump overhang vs. underwater breakeven resistance walls before you trade.**
@@ -27,24 +37,24 @@ CostWall combines **CoinGecko Pro / Analyst Onchain Solana endpoints** with **on
 *All screenshots below were captured directly from the live production deployment at [https://costwall.vercel.app](https://costwall.vercel.app) using 100% live CoinGecko Onchain API and Solana RPC telemetry.*
 
 ### 1. Long-Tail Overhang Leaderboard (`/`)
-Coverage-gated 10/10 Solana long-tail leaderboard filtering out wrapped majors, stablecoins, LSTs, and spoof/illiquid pools, with live aggregate overhang/resistance totals, sortable columns, and regime filters (`Healthy Accumulation`, `Retail Exit-Liquidity`, `Whale Capitulation`).
+Coverage-gated 10/10 Solana long-tail leaderboard displaying the observatory subtitle (*Solana Top-40 Holder Cost-Basis, Whale Profit Overhang & Breakeven Resistance Observatory*), live aggregate totals (`$33.6M` in-profit overhang vs. `$8.69M` underwater wall across 325 priced whales and 26 filtered LP/CEX accounts), **Riskiest Overhang** / **Safest Structure** toggle pills, regime filters, and per-token **`GT Score`** badges.
 
 ![CostWall Long-Tail Overhang Leaderboard](docs/screenshots/01-leaderboard.png)
 
-### 2. Top-40 Whale Cost-Basis Wall (`/token/[address]`)
-Live `CLAUDIA` Token Observatory mapping 34 priced non-LP whales (83.7% cost-basis supply coverage) across 10 price-multiplier buckets—exposing `$4.02M` in profit overhang (`33.83%` of supply) anchored at a `$0.004025` weighted whale cost basis versus `$0.0125` live spot (`+211.8%`).
+### 2. Token Masthead & Top-40 Whale Cost-Basis Wall (`/token/[address]`)
+Live `STONK` Token Observatory masthead (`$0.0601`, `+6.26%` 24h, `$45.5M` Market Cap, `GT Info Verified`, `GT Score 95/100`, **`Dev holds 0%`** badge, `7.83×` Overhang/Liquidity, and `Retail Exit-Liquidity` high-confidence 5/5 regime) paired with its 10-bucket Cost-Basis Wall mapping 24 priced non-LP whales (`69.2%` coverage) — exposing `$7.93M` in profit overhang (`17.43%` supply, 14 whales) vs. `$3.74M` in underwater breakeven resistance (`8.22%` supply, 10 whales) around a `$0.0727` weighted whale cost basis.
 
 ![CostWall Live Whale Cost-Basis Wall Chart](docs/screenshots/02-cost-basis-wall.png)
 
 ### 3. "Where Do YOU Stand vs. the Whales?" Personal Wallet Overlay
-Connect Phantom/Solflare, paste any Solana address, or click a live whale pill for instant supply-weighted percentile benchmarking—here plotting live whale `4GEL…TS8P` (`$0.002460` entry, Rank #13 of 34, cheaper than `60.1%` of whale supply) alongside its real-time Solana RPC SPL balance (`22.3M CLAUDIA`).
+Read-only Phantom/Solflare wallet connect, any-address paste, and 1-click live whale/trader pills — here benchmarking live `STONK` whale `9BMz…QdLU` (`$0.0124` entry, `Early Whale Positioning`, Rank `#4 of 24`, `14.7%` of tracked top-40 whale supply bought below and sitting on `+$1.36M` unrealized profit) alongside its real-time Solana RPC SPL balance (`14.9M STONK`, est. `$896.8K`).
 
 ![CostWall Personal Wallet Overlay Benchmark](docs/screenshots/03-wallet-overlay.png)
 
-### 4. Smart-Money Exits & 30-Day Holder Trajectory
-Time-scaled 30-day holder expansion (`12,405 → 18,568`, `+49.7%`), primary DEX pool buy/sell order flow (`1H` / `6H` / `24H` cadence bars and locked liquidity telemetry), and top-50 smart-money trader exit ratios (`91.7%` avg exit ratio, `+$4.59M` net realized PnL).
+### 4. Media & Embed Studio — Live `<iframe>` Widget & 1200×675 X Card (`/embed/[address]`)
+Live Media & Distribution Studio for `STONK` showcasing the interactive `540px` standalone `/embed/[address]` `<iframe>` widget (`$0.0601` spot, `$7.93M` in-profit overhang vs. `$3.74M` underwater wall, `$0.0727` weighted whale cost basis, `69%` coverage), height preset selector (`420px` / `480px` / `540px`), copyable `<iframe>` HTML snippet, and one-click tab switch for 1200×675 X/Twitter PNG card export.
 
-![CostWall Smart-Money Exits and Holder Trajectory](docs/screenshots/04-smart-money-embed.png)
+![CostWall Media & Embed Studio with Live Iframe Widget](docs/screenshots/04-smart-money-embed.png)
 
 ---
 
@@ -94,7 +104,7 @@ Time-scaled 30-day holder expansion (`12,405 → 18,568`, `+49.7%`), primary DEX
 
 ### 6. Media & Embed Studio + Dynamic SEO (`src/components/EmbedStudioModal.tsx`, `src/app/embed/[address]/page.tsx`)
 - **Live Embeddable `<iframe>` Widget**: Chromeless, self-contained live chart widget served at `/embed/[address]` (`robots: noindex, nofollow`, selectable `420px`, `480px`, or `540px` height presets, live preview, spoof/illiquid alert strip & badge, and copyable HTML snippet).
-- **1-Click 1200×675 X / Twitter Data-Story PNG Card**: Renders a publication-grade 16:9 snapshot (`costwall-<symbol>-card.png`) via `html-to-image` featuring the real token logo (`imageUrl` with `crossOrigin="anonymous"` and guaranteed fallback to token initials if CORS/network fails), the 10-band Cost-Basis Wall SVG, headline overhang/resistance/basis metrics, regime badge, optional active wallet entry marker & verdict, spoof/illiquid warning badge and `Actual <Quote> Depth` fallback when triggered, CoinGecko Brand Kit logo attribution, and heuristic disclaimer.
+- **1-Click 1200×675 X / Twitter Data-Story PNG Card**: Renders a publication-grade 16:9 snapshot (`costwall-<symbol>-card.png`) via `html-to-image` (`includeQueryParams: true`) featuring the real token logo loaded through CostWall's same-origin SSRF-hardened `GET /api/logo?url=<encoded>` proxy (strictly allowlisting `https://` URLs on `coin-images.coingecko.com` and `assets.geckoterminal.com`, blocking credentials, non-443 ports, non-allowlisted redirects, SVG/HTML content types, and bodies > 2 MB, with guaranteed fallback to token initials only if a token has no logo or the fetch fails), the 10-band Cost-Basis Wall SVG, headline overhang/resistance/basis metrics, regime badge, optional active wallet entry marker & verdict, spoof/illiquid warning badge and `Actual <Quote> Depth` fallback when triggered, CoinGecko Brand Kit logo attribution, and heuristic disclaimer.
 - **Token-Specific OG/Twitter Metadata & Crawlability**:
   - Cached (`"use cache"`, `cacheLife("minutes")`) `generateMetadata` on `/token/[address]` resolves live token symbol/name via `getTokenInfo` (falling back to `getTokenOverview`) to generate token-specific `<title>` (e.g., `CLAUDIA Cost-Basis Wall · CostWall`), description, canonical URL, OpenGraph tags, and Twitter `summary_large_image` metadata referencing the dynamic `1200×630` `/opengraph-image` card (`src/app/opengraph-image.tsx`).
   - **`/robots.txt`** (`src/app/robots.ts`) allows `/`, disallows `/api/` and `/embed/`, and points crawlers to `https://costwall.vercel.app/sitemap.xml`.
@@ -121,7 +131,7 @@ All market, holder, trader, pool, and wallet PnL telemetry is fetched exclusivel
 ### Server-Only API Key Security & Rate Limiting
 - **`import "server-only"` enforcement**: Both `src/lib/coingecko.ts` and `src/lib/api-utils.ts` import `"server-only"` so Next.js fails the build immediately if any client component attempts to import them.
 - **Private environment secrets**: `COINGECKO_API_KEY` is read solely from `process.env.COINGECKO_API_KEY` inside server Route Handlers (`src/app/api/**`) and server metadata loaders. It is **never** prefixed with `NEXT_PUBLIC_`, never serialized to client bundles, never logged, and never echoed in API error payloads.
-- **Shared distributed API rate limiting (`src/lib/rate-limit.ts`)**: All `/api/*` routes (`/api/leaderboard`, `/api/token/[address]`, and `/api/wallet/[address]/overlay`) enforce shared sliding-window rate limiting (**60 requests/minute per client IP**) via `@upstash/ratelimit` + `@upstash/redis` when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are configured, returning HTTP `429` (`error: "RATE_LIMITED"`) with `Retry-After`, `X-RateLimit-*`, and `Cache-Control: no-store` headers. If Upstash env vars are omitted, CostWall logs a single process-wide warning and falls back cleanly to its bounded in-memory sliding-window limiter (capped at 10,000 tracked keys with reverse-proxy IP extraction across `x-forwarded-for`, `x-real-ip`, `cf-connecting-ip`, and `x-vercel-forwarded-for`).
+- **Shared distributed API rate limiting (`src/lib/rate-limit.ts`)**: All `/api/*` routes (`/api/leaderboard`, `/api/token/[address]`, `/api/wallet/[address]/overlay`, and `/api/logo`) enforce shared sliding-window rate limiting (**60 requests/minute per client IP**) via `@upstash/ratelimit` + `@upstash/redis` when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are configured, returning HTTP `429` (`error: "RATE_LIMITED"`) with `Retry-After`, `X-RateLimit-*`, and `Cache-Control: no-store` headers. If Upstash env vars are omitted, CostWall logs a single process-wide warning and falls back cleanly to its bounded in-memory sliding-window limiter (capped at 10,000 tracked keys with reverse-proxy IP extraction across `x-forwarded-for`, `x-real-ip`, `cf-connecting-ip`, and `x-vercel-forwarded-for`).
 - **Input Hygiene, Real 404 Validation & HTTP Security / CSP Headers (`next.config.ts`, `src/proxy.ts`)**: `/api/leaderboard?q=` rejects control characters (`/[\x00-\x1f\x7f]/`) and queries exceeding 100 characters with HTTP `400` (`Cache-Control: no-store`), `/api/token/[address]`, `/token/[address]`, and `/embed/[address]` share the exact same canonical Solana base58 address validator (returning HTTP `400` on the API and a real HTTP `404` via `notFound()` + `src/proxy.ts` on invalid mint pages), API error JSON payloads omit internal upstream `endpoint` paths, and `next.config.ts` sets `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy` globally while enforcing `X-Frame-Options: SAMEORIGIN` + `frame-ancestors 'self';` on normal routes and `frame-ancestors *;` ONLY on `/embed/:path*` so `/embed/*` stays 100% iframe-embeddable.
 - **Zero-Mock-Data Guarantee**: Every chart, leaderboard row, whale position, excluded account, smart-money trader, wallet overlay, and regime score is computed from **100% live CoinGecko Pro API and Solana RPC responses**. CostWall never falls back to hardcoded tokens, synthetic candles, or fabricated wallet entries in production routes or UI; if `COINGECKO_API_KEY` is missing (`503`), unauthorized (`502`), or rate-limited (`429`), the UI renders clean, explicit error or empty states with partial provenance warnings.
 
@@ -153,9 +163,9 @@ CostWall pairs CoinGecko's Solana onchain endpoints with direct **Solana mainnet
 
 ### 1. Clone, Install & Configure Environment (`.env.example`)
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/Ayan1816/costwall.git
 cd costwall
-npm install
+npm ci
 cp .env.example .env.local
 ```
 
@@ -181,8 +191,8 @@ UPSTASH_REDIS_REST_TOKEN=
 # Start local development server (http://localhost:3000)
 npm run dev
 
-# Run Vitest automated test suite (71 passing tests across 6 test files:
-#   35 costwall-math + 4 coingecko + 9 api-hygiene + 7 solana-rpc + 8 rate-limit + 8 audit-fixes)
+# Run Vitest automated test suite (79 passing tests across 7 test files:
+#   35 costwall-math + 4 coingecko + 9 api-hygiene + 7 solana-rpc + 8 rate-limit + 8 audit-fixes + 8 logo-proxy)
 npm test
 
 # TypeScript strict type checking
@@ -209,6 +219,7 @@ npm run start
 | `GET /api/leaderboard?q=<query>` | Route Handler | Live Solana pool search by symbol/name (up to 15 tokens) or direct Solana mint address lookup, using `selectPrimaryPool` + volume-first ranking that demotes spoof/illiquid pools (best-effort 60 req/min per-instance rate limit; `s-maxage=60, stale-while-revalidate=120`) |
 | `GET /api/token/[address]` | Route Handler | Aggregated token observatory payload (6 CoinGecko Analyst+ endpoints + unified `selectPrimaryPool` + Solana RPC classification + CostWall math + quote-side spoof guard + 5-signal regime; best-effort 60 req/min per-instance rate limit; `s-maxage=60, stale-while-revalidate=120`) |
 | `GET /api/wallet/[address]/overlay?token=<mint>` | Route Handler | Live wallet PnL (up to 5 pages + `top_holders` fallback) + Solana RPC SPL balance + supply-weighted whale percentile comparison & `YOUR ENTRY` chart coordinate (best-effort 60 req/min per-instance rate limit) |
+| `GET /api/logo?url=<encoded>` | Route Handler | Same-origin CORS-safe token logo proxy strictly allowlisting `https://` URLs on `coin-images.coingecko.com` and `assets.geckoterminal.com` (SSRF-hardened: blocks credentials, non-443 ports, non-allowlisted redirects, SVG/HTML, and > 2 MB bodies; `Cache-Control: public, max-age=3600, s-maxage=86400`, `X-Content-Type-Options: nosniff`) |
 | `/opengraph-image` | Metadata Route | Dynamic `1200×630` PNG OpenGraph & Twitter preview image (`next/og`) |
 | `/robots.txt` & `/sitemap.xml` | Metadata Routes | Dynamic Next.js crawl directives (allowing `/`, disallowing `/api/` and `/embed/`) and cached (`cacheLife("days")`) XML sitemap for `https://costwall.vercel.app` |
 
@@ -220,11 +231,12 @@ npm run start
 LICENSE                                         # Apache License 2.0 (Copyright 2026 Ayan)
 .env.example                                    # Committed environment template (empty secret placeholders)
 docs/
+├── HACKATHON_RULES.md                          # Non-negotiable hackathon zero-mock, security & compliance rules
 └── screenshots/
-    ├── 01-leaderboard.png                      # Live 10/10 Long-Tail Overhang Leaderboard capture
-    ├── 02-cost-basis-wall.png                  # Live CLAUDIA Top-40 Cost-Basis Wall chart capture
+    ├── 01-leaderboard.png                      # Live 10/10 Long-Tail Overhang Leaderboard capture (subtitle, Riskiest/Safest pills, GT Score)
+    ├── 02-cost-basis-wall.png                  # Live STONK Masthead (Dev holds badge) & Top-40 Cost-Basis Wall chart capture
     ├── 03-wallet-overlay.png                   # Live "Where Do YOU Stand vs. the Whales?" active overlay capture
-    └── 04-smart-money-embed.png                # Live Smart-Money Exits & 30-Day Holder Trajectory capture
+    └── 04-smart-money-embed.png                # Live Media & Embed Studio with standalone <iframe> widget preview & HTML snippet
 public/
 └── coingecko-logo.svg                          # CoinGecko Brand Kit dark-background lockup logo
 src/
@@ -242,6 +254,7 @@ src/
 │   ├── embed/[address]/page.tsx                # Chromeless embed route (noindex, nofollow) → EmbedWallClient
 │   └── api/
 │       ├── leaderboard/route.ts                # GET /api/leaderboard (10/10 coverage-gated long-tail) & ?q= search + rate limit + edge Cache-Control
+│       ├── logo/route.ts                       # GET /api/logo?url=<encoded> SSRF-hardened same-origin token logo proxy for PNG card export
 │       ├── token/[address]/route.ts            # GET /api/token/[address] + unified primary pool + rate limit + edge Cache-Control
 │       └── wallet/[address]/overlay/route.ts   # GET /api/wallet/[address]/overlay?token=[mint] + rate limit
 ├── components/
@@ -263,13 +276,14 @@ src/
     ├── costwall-math.ts                        # Holder filter, 10-band bucketing, whalesBelowUnrealizedProfitUsd, selectPrimaryPool, unified 15% gate, Safest Structure ranking & regime
     ├── costwall-math.test.ts                   # 35 Vitest unit tests covering math, wallet overlay verdict, primary pool selector, spoof guard, unified gate & Safest Structure ranking
     ├── api-hygiene.test.ts                     # 9 Vitest unit tests covering API HTTP 400 validation, control chars, real 404s, CSP headers, error redaction & rate limits
-    ├── audit-fixes.test.ts                     # 8 Vitest unit/SSR tests covering spoof USD suppression, PNG logo CORS fallback, methodology docs & leaner wallet deps
+    ├── audit-fixes.test.ts                     # 8 Vitest unit/SSR tests covering spoof USD suppression, PNG logo proxy fallback, methodology docs & leaner wallet deps
+    ├── logo-proxy.test.ts                      # 8 Vitest unit tests covering /api/logo strict host allowlist, SSRF/redirect/port/credential rejection, SVG/HTML & 2 MB caps
     ├── solana-rpc.ts                           # Shared base58 validator, Ed25519 curve PDA check, batched RPC classification, SPL balance, RPC URL sanitization & Solscan URLs
     ├── solana-rpc.test.ts                      # 7 Vitest unit tests covering curve checks, RPC batching, timeout fallback & RPC URL sanitization
     ├── rate-limit.ts                           # Shared Upstash Redis sliding-window limiter (60 req/min per IP) with single-warning in-memory fallback
     ├── rate-limit.test.ts                      # 8 Vitest unit tests covering Upstash & in-memory enforcement, single-warning fallback, key eviction & HTTP 429
     ├── spoof-suppression.ts                    # Shared spoof/illiquid USD suppression formatters for HolderLedger & SmartMoneyPanel
-    ├── card-export.ts                          # Safe token logo URL validation & CORS-resilient PNG export fallback ladder
+    ├── card-export.ts                          # Strict logo URL allowlist, same-origin /api/logo proxy builder & PNG export fallback ladder
     ├── api-utils.ts                            # Server-only error mapping, concurrency limiter, edge cache headers & attribution
     ├── api-types.ts                            # Client-safe API response contract types
     └── format.ts                               # Editorial price, compact USD, percentage, quote symbol & address formatters

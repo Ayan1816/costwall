@@ -255,19 +255,43 @@ describe("Spoof-token inflated USD suppression in HolderLedger & SmartMoneyPanel
   });
 });
 
-describe("PNG card token logo & CORS-safe monogram fallback (EmbedStudioModal)", () => {
-  it("validates token logo URLs safely", () => {
-    expect(resolveCardLogoUrl("https://assets.coingecko.com/coins/images/1/large/sol.png")).toBe(
-      "https://assets.coingecko.com/coins/images/1/large/sol.png"
+describe("PNG card token logo & same-origin /api/logo proxy fallback (EmbedStudioModal)", () => {
+  it("routes allowlisted token logo URLs through /api/logo and rejects non-allowlisted hosts", () => {
+    expect(
+      resolveCardLogoUrl(
+        "https://coin-images.coingecko.com/coins/images/1/large/sol.png?1795766808"
+      )
+    ).toBe(
+      "/api/logo?url=https%3A%2F%2Fcoin-images.coingecko.com%2Fcoins%2Fimages%2F1%2Flarge%2Fsol.png%3F1795766808"
+    );
+    expect(
+      resolveCardLogoUrl(
+        "https://assets.geckoterminal.com/2qs2ipbm2ofsuqg95spbpojx9lou"
+      )
+    ).toBe(
+      "/api/logo?url=https%3A%2F%2Fassets.geckoterminal.com%2F2qs2ipbm2ofsuqg95spbpojx9lou"
     );
     expect(resolveCardLogoUrl("/coingecko-logo.svg")).toBe("/coingecko-logo.svg");
+    // Non-allowlisted hosts, insecure schemes, credentials, and non-443 ports fall back to monogram
+    expect(
+      resolveCardLogoUrl("https://assets.coingecko.com/coins/images/1/large/sol.png")
+    ).toBeNull();
+    expect(
+      resolveCardLogoUrl("http://coin-images.coingecko.com/coins/images/1/large/sol.png")
+    ).toBeNull();
+    expect(
+      resolveCardLogoUrl("https://user:pass@coin-images.coingecko.com/sol.png")
+    ).toBeNull();
+    expect(
+      resolveCardLogoUrl("https://coin-images.coingecko.com:8443/sol.png")
+    ).toBeNull();
     expect(resolveCardLogoUrl("javascript:alert(1)")).toBeNull();
     expect(resolveCardLogoUrl("//evil.example/logo.png")).toBeNull();
     expect(resolveCardLogoUrl("   ")).toBeNull();
     expect(resolveCardLogoUrl(null)).toBeNull();
   });
 
-  it("exports PNG with real logo first and gracefully falls back to monogram emblem if CORS/network fails", async () => {
+  it("exports PNG with same-origin proxied logo (with includeQueryParams) first and falls back to monogram emblem on failure", async () => {
     const fakeNode = {} as HTMLElement;
     const baseOpts = {
       width: 1200,
@@ -276,19 +300,20 @@ describe("PNG card token logo & CORS-safe monogram fallback (EmbedStudioModal)",
       backgroundColor: "#090B0E",
     };
 
-    // Case 1: succeeds on first attempt with real token logo
+    // Case 1: succeeds on first attempt with real token logo and includeQueryParams enabled
     const renderOk = vi.fn().mockResolvedValue("data:image/png;base64,REAL_LOGO");
     const okResult = await exportCardToPngWithFallback(fakeNode, renderOk, baseOpts);
     expect(okResult.dataUrl).toBe("data:image/png;base64,REAL_LOGO");
     expect(okResult.usedMonogramFallback).toBe(false);
     expect(renderOk).toHaveBeenCalledTimes(1);
+    expect(renderOk.mock.calls[0]?.[1]?.includeQueryParams).toBe(true);
 
-    // Case 2: first 3 attempts throw CORS errors -> 4th attempt strips only external token logo & succeeds
+    // Case 2: first 3 attempts throw errors -> 4th attempt strips only token logo & succeeds
     const renderFallback = vi
       .fn()
-      .mockRejectedValueOnce(new Error("CORS tainted canvas"))
-      .mockRejectedValueOnce(new Error("CORS fetch failed"))
-      .mockRejectedValueOnce(new Error("CORS img failed"))
+      .mockRejectedValueOnce(new Error("Logo fetch failed"))
+      .mockRejectedValueOnce(new Error("Cache-busted logo fetch failed"))
+      .mockRejectedValueOnce(new Error("Font-skipped logo fetch failed"))
       .mockResolvedValueOnce("data:image/png;base64,MONOGRAM_FALLBACK");
 
     const fallbackResult = await exportCardToPngWithFallback(
@@ -302,6 +327,7 @@ describe("PNG card token logo & CORS-safe monogram fallback (EmbedStudioModal)",
 
     const fourthCallOpts = renderFallback.mock.calls[3]?.[1];
     expect(fourthCallOpts?.filter).toBe(excludeExternalCardLogo);
+    expect(fourthCallOpts?.includeQueryParams).toBe(true);
 
     const logoEl = {
       getAttribute: (name: string) =>
@@ -314,14 +340,14 @@ describe("PNG card token logo & CORS-safe monogram fallback (EmbedStudioModal)",
     expect(excludeExternalCardLogo(otherEl)).toBe(true);
   });
 
-  it("renders token logo img with crossOrigin='anonymous' alongside monogram fallback in EmbedStudioModal", () => {
+  it("renders token logo img via same-origin /api/logo?url=... alongside monogram fallback in EmbedStudioModal", () => {
     const sampleData: TokenObservatoryResponse = {
       token: {
         address: "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
         name: "Popcat",
         symbol: "POPCAT",
         decimals: 9,
-        imageUrl: "https://assets.coingecko.com/coins/images/33760/large/image.jpg",
+        imageUrl: "https://coin-images.coingecko.com/coins/images/33760/large/image.jpg",
         bannerImageUrl: null,
         coingeckoCoinId: "popcat",
         description: null,
@@ -431,11 +457,29 @@ describe("PNG card token logo & CORS-safe monogram fallback (EmbedStudioModal)",
       })
     );
 
-    expect(html).toContain('crossorigin="anonymous"');
     expect(html).toContain('data-card-token-logo="true"');
-    expect(html).toContain("https://assets.coingecko.com/coins/images/33760/large/image.jpg");
+    expect(html).toContain(
+      "/api/logo?url=https%3A%2F%2Fcoin-images.coingecko.com%2Fcoins%2Fimages%2F33760%2Flarge%2Fimage.jpg"
+    );
+    expect(html).not.toContain(
+      'src="https://coin-images.coingecko.com/coins/images/33760/large/image.jpg"'
+    );
     // Guaranteed monogram fallback is always rendered underneath
     expect(html).toContain("POP");
+
+    // When token has no imageUrl, monogram fallback renders without a broken img tag
+    const noLogoHtml = renderToStaticMarkup(
+      React.createElement(EmbedStudioModal, {
+        open: true,
+        onClose: () => {},
+        data: {
+          ...sampleData,
+          token: { ...sampleData.token, imageUrl: null },
+        },
+      })
+    );
+    expect(noLogoHtml).not.toContain('data-card-token-logo="true"');
+    expect(noLogoHtml).toContain("POP");
   });
 });
 
